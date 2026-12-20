@@ -39,7 +39,7 @@ def _metadata():
 def _reader(
     monkeypatch, vendor: AcceleratorVendor, backend: str = "auto", file: str = "input.mp4"
 ) -> module.VideoReader:
-    monkeypatch.setattr(module, "vendor_for_device", lambda _device: vendor)
+    monkeypatch.setattr(module, "video_vendor_for_device", lambda _device: vendor)
     monkeypatch.setattr(module, "current_stream", lambda _device: None)
     return module.VideoReader(file, 4, torch.device("cuda:0"), _metadata(), decode_backend=backend, deinterlace="off")
 
@@ -76,7 +76,7 @@ def test_amd_rejects_vali(monkeypatch) -> None:
 @pytest.mark.parametrize("vendor", [AcceleratorVendor.NVIDIA, AcceleratorVendor.AMD])
 def test_pyav_sw_backend_decodes_on_the_cpu_without_hardware_decoders(monkeypatch, caplog, tmp_path, vendor) -> None:
     source = write_dated_source(tmp_path / "source.mp4")
-    monkeypatch.setattr(module, "vendor_for_device", lambda _device: vendor)
+    monkeypatch.setattr(module, "video_vendor_for_device", lambda _device: vendor)
     monkeypatch.setattr(module, "current_stream", lambda _device: None)
     reader = module.VideoReader(str(source), 4, torch.device("cuda:0"), _metadata(), decode_backend="pyav-sw", deinterlace="off")
 

@@ -28,6 +28,7 @@ from jasna.accelerator import (
     AcceleratorVendor,
     current_stream,
     device_name,
+    intel_qsv_available,
     limit_amf_to_gpu,
     new_event,
     new_stream,
@@ -92,8 +93,8 @@ def nvenc_yuv_frame(height: int, width: int, dtype: torch.dtype, device: torch.d
 
 def encoder_pix_fmt(encoder_vendor: AcceleratorVendor, spec: EncoderSpec) -> str:
     """The pixel format the encoder opens with for ``spec.frame_format`` input: NVENC takes
-    CUDA frames, AMF the host frames as they are, and PyAV converts them to the CPU encoders'
-    planar formats."""
+    CUDA frames, AMF and Quick Sync the host frames as they are, and PyAV converts them to
+    the CPU encoders' planar formats."""
     if encoder_vendor is AcceleratorVendor.NVIDIA:
         return "cuda"
     if encoder_vendor is AcceleratorVendor.CPU:
@@ -171,6 +172,40 @@ def gpu_encoder_failure(device: str, codec: str) -> str | None:
     failure = _gpu_encode_failure(device, codec)
     if failure is None:
         _working_gpu_encoders.add((device, codec))
+    return failure
+
+
+# Which QSV encoders a short encode proved work on this machine, keyed by codec. Quick Sync is
+# no one's GPU: the answer is a property of the machine, not of a device, so it is remembered
+# for the process; a failed encode is tried again for the next job, as the GPU encoders' is.
+_working_qsv_encoders: set[str] = set()
+
+
+def intel_encoder_failure(device: torch.device | str, codec: str) -> str | None:
+    """Why Intel Quick Sync cannot encode ``codec`` on this machine: no Intel GPU, no
+    ``codec_qsv`` encoder in the bundled FFmpeg, or frames its encoder cannot take. None when a
+    short encode works. Torch cannot see an iGPU, so the probe asks the driver itself."""
+    if codec in _working_qsv_encoders:
+        return None
+    if not intel_qsv_available():
+        return "this PC has no Intel GPU running Quick Sync"
+    resolved = torch.device(device)
+    vendor = AcceleratorVendor.INTEL
+    spec = SPECS_BY_ENCODER_VENDOR[vendor][codec]
+    try:
+        av.Codec(spec.encoder_name, "w")
+    except ValueError:
+        return f"{spec.encoder_name} is missing from the bundled FFmpeg libraries"
+
+    def probe_shape(stream: av.VideoStream) -> None:
+        stream.width = _PROBE_WIDTH
+        stream.height = _PROBE_HEIGHT
+        stream.time_base = Fraction(1, 30)
+        stream.codec_context.pix_fmt = encoder_pix_fmt(vendor, spec)
+
+    failure = _short_encode_failure(resolved, vendor, spec, spec.default_options, probe_shape)
+    if failure is None:
+        _working_qsv_encoders.add(codec)
     return failure
 
 
@@ -260,13 +295,16 @@ def _short_encode_failure(
 
 
 def resolve_encoder_vendor(choice: VideoEncoderName, device: torch.device | str, codec: str) -> AcceleratorVendor:
-    """Whose encoder a job uses: the CPU's when chosen or for a codec only it encodes, else the GPU's,
-    or the CPU's when the GPU cannot encode ``codec`` here (``log_cpu_fallback`` tells the user)."""
+    """Whose encoder a job uses: the CPU's when chosen or for a codec only it encodes, else the
+    GPU's, when its own short probe works, else Quick Sync's, else the CPU's (``log_cpu_fallback``
+    tells the user which one took over)."""
     if choice == "cpu" or codec in FIXED_QUALITY_CODECS:
         return AcceleratorVendor.CPU
-    if gpu_encoder_failure(str(torch.device(device)), codec) is not None:
-        return AcceleratorVendor.CPU
-    return vendor_for_device(device)
+    if gpu_encoder_failure(str(torch.device(device)), codec) is None:
+        return vendor_for_device(device)
+    if intel_encoder_failure(device, codec) is None:
+        return AcceleratorVendor.INTEL
+    return AcceleratorVendor.CPU
 
 
 def resolve_job_encoder(
@@ -287,13 +325,22 @@ def resolve_job_encoder(
 
 
 def log_cpu_fallback(custom_settings: str, *, codec: str, choice: VideoEncoderName, device: torch.device | str) -> None:
-    """Where a job starts: warn that it encodes on the CPU although the GPU encoder was chosen,
-    and that its custom encoder settings are not used. Previews and checks resolve the same
-    encoder many times, so the resolvers stay silent."""
+    """Where a job starts: say that the GPU encoder cannot make its video and which encoder takes
+    over — Quick Sync when this PC has an Intel GPU that can, else the CPU's, which is slower and
+    drops the job's custom encoder settings. Previews and checks resolve the same encoder many
+    times, so the resolvers stay silent."""
     if choice != "gpu" or codec in FIXED_QUALITY_CODECS:
         return
     failure = gpu_encoder_failure(str(torch.device(device)), codec)
     if failure is None:
+        return
+    if intel_encoder_failure(device, codec) is None:
+        logger.info(
+            "The GPU video encoder cannot make %s video on this PC (%s); Jasna encodes on the "
+            "Intel GPU's Quick Sync instead",
+            codec.upper(),
+            failure,
+        )
         return
     logger.warning(
         "The GPU video encoder cannot make %s video on this PC (%s); Jasna encodes on the CPU "
@@ -502,7 +549,8 @@ def _shape_video_stream(
 
 class _ContainerSink:
     """Frames encoded and muxed into a video file, with the source's other streams copied beside
-    them. Takes NVENC's device frames (``encode``) and the host frames of AMF and the CPU encoders."""
+    them. Takes NVENC's device frames (``encode``) and the host frames of the AMF, Quick Sync,
+    and CPU encoders."""
 
     def __init__(
         self,
@@ -649,7 +697,12 @@ class _ContainerSink:
             f"'{self.output_path.suffix}' output on {device_name(self.device)}: {exc}"
         )
         if self.codec == "av1" and self.encoder_vendor is not AcceleratorVendor.CPU:
-            backend = "AMF" if self.encoder_vendor is AcceleratorVendor.AMD else "NVENC"
+            if self.encoder_vendor is AcceleratorVendor.AMD:
+                backend = "AMF"
+            elif self.encoder_vendor is AcceleratorVendor.INTEL:
+                backend = "Quick Sync"
+            else:
+                backend = "NVENC"
             message += (
                 f". AV1 {backend} encoding requires a GPU/driver generation "
                 "that provides it."
@@ -681,8 +734,8 @@ class VideoEncoder:
     ):
         """``file`` is the output path, or a ``Y4mOutput`` that gets the frames uncompressed in the
         source's bit depth; that needs the CPU ``encoder_vendor`` and ignores ``codec`` and the
-        settings. ``encoder_vendor`` is whose encoder runs: the GPU's (NVENC or AMF) or the CPU's
-        (``resolve_encoder_vendor``). ``settings`` (from ``settings_tag.job_settings``) become
+        settings. ``encoder_vendor`` is whose encoder runs: the GPU's (NVENC or AMF), Quick Sync's,
+        or the CPU's (``resolve_encoder_vendor``). ``settings`` (from ``settings_tag.job_settings``) become
         the output's comment tag. ``frame_generation`` doubles ``output_fps`` and takes PTS in
         half the source time base (``jasna.frame_generation.FrameGenerationWriter``).
         ``frame_ticks`` paces the frames evenly (``EncodeOrder``); None keeps their timestamps.
@@ -691,10 +744,13 @@ class VideoEncoder:
         self.device = torch.device(device)
         self.vendor = vendor_for_device(self.device)
         if self.vendor not in {AcceleratorVendor.NVIDIA, AcceleratorVendor.AMD}:
-            raise RuntimeError(
-                f"GPU video encoding is not supported on {self.vendor.value}"
-            )
-        if encoder_vendor not in {self.vendor, AcceleratorVendor.CPU}:
+            # Quick Sync runs on its own driver device, so a PC whose torch sees no GPU — an
+            # iGPU-only one — can still hand it host frames to encode.
+            if encoder_vendor is not AcceleratorVendor.INTEL:
+                raise RuntimeError(
+                    f"GPU video encoding is not supported on {self.vendor.value}"
+                )
+        elif encoder_vendor not in {self.vendor, AcceleratorVendor.CPU, AcceleratorVendor.INTEL}:
             raise ValueError(f"A {self.vendor.value} GPU cannot run the {encoder_vendor.value} encoder")
         self.encoder_vendor = encoder_vendor
         self.stream = conversion_stream
@@ -764,7 +820,7 @@ class VideoEncoder:
         # pipeline. The worker makes that stream wait for the producer's event
         # and records it on the input frame, and the AMD buffers below live for
         # the whole encode, so no block is recycled while a conversion still
-        # reads it (issue #252). AMF and the CPU encoders read host frames.
+        # reads it (issue #252). The AMF, Quick Sync, and CPU encoders read host frames.
         height = self.metadata.video_height
         width = self.metadata.video_width
         self._cuda_ctx = None

@@ -10,6 +10,19 @@ from jasna.media.video_decoder import VideoReader
 
 pytestmark = requires_gpu
 
+
+def _vali_fork_available() -> bool:
+    try:
+        import python_vali as vali
+    except ImportError:
+        return False
+    return hasattr(vali.PyDecoder, "DecodeSingleSurfaceAsyncDetailed")
+
+
+_VALI_BACKEND = pytest.param(
+    "vali", marks=pytest.mark.skipif(not _vali_fork_available(), reason="needs the python_vali fork")
+)
+
 SAMPLE_VIDEOS = [
     "assets/test_clip1_1080p.mp4",
     "assets/test_clip1_2160p.mp4",
@@ -93,7 +106,7 @@ class TestSeekBehavior:
         )
         assert first_seconds < start_seconds + seek_ts + 0.5
 
-    @pytest.mark.parametrize("backend", ["vali", "pyav-hw", "pyav-sw"])
+    @pytest.mark.parametrize("backend", [_VALI_BACKEND, "pyav-hw", "pyav-sw"])
     def test_every_backend_seeks_to_the_target_of_a_stream_starting_late(self, tmp_path, backend):
         if backend == "vali" and torch.version.hip is not None:
             pytest.skip("VALI decodes with NVDEC")
@@ -126,7 +139,7 @@ class TestSeekBehavior:
 
         assert pts == expected
 
-    @pytest.mark.parametrize("backend", ["vali", "pyav-hw", "pyav-sw"])
+    @pytest.mark.parametrize("backend", [_VALI_BACKEND, "pyav-hw", "pyav-sw"])
     @pytest.mark.parametrize("container", ["ts", "mp4"])
     def test_every_backend_seeks_to_the_first_frame_at_or_after_the_target(self, tmp_path, backend, container):
         if backend == "vali" and torch.version.hip is not None:
@@ -164,7 +177,7 @@ class TestSeekBehavior:
         }
         assert first_pts == expected
 
-    @pytest.mark.parametrize("backend", ["auto", "vali", "pyav-hw", "pyav-sw"])
+    @pytest.mark.parametrize("backend", ["auto", _VALI_BACKEND, "pyav-hw", "pyav-sw"])
     @pytest.mark.parametrize("seek_ts", [None, 0.0])
     def test_every_backend_reads_exactly_the_shown_frames_of_a_mid_gop_cut(self, tmp_path, backend, seek_ts):
         if backend == "vali" and torch.version.hip is not None:

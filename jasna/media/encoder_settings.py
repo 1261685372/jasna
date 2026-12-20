@@ -35,6 +35,13 @@ _ENCODER_CQ_SPECS: dict[
         "hevc": EncoderCqSpec(default=25, minimum=0, maximum=51),
         "av1": EncoderCqSpec(default=16, minimum=1, maximum=51),
     },
+    # Quick Sync's ``global_quality``: the same 1..51 scale NVENC's CQ rides on for H.264/HEVC;
+    # the AV1 encoder's range is unverified, so its quality stays inside 1..51 as well.
+    AcceleratorVendor.INTEL: {
+        "h264": EncoderCqSpec(default=25, minimum=1, maximum=51),
+        "hevc": EncoderCqSpec(default=28, minimum=1, maximum=51),
+        "av1": EncoderCqSpec(default=35, minimum=1, maximum=51),
+    },
     # CRF of libx264, libx265 and libsvtav1.
     AcceleratorVendor.CPU: {
         "h264": EncoderCqSpec(default=20, minimum=0, maximum=51),
@@ -239,6 +246,17 @@ AMF_SUPPORTED_ENCODER_SETTINGS_BY_CODEC: dict[str, frozenset[str]] = {
     "av1": _COMMON_AMF_ENCODER_SETTINGS | {"bitdepth", "aq_mode"},
 }
 
+# User-facing Quick Sync settings. ``cq`` is kept as a portable Jasna option; the encoders map
+# it to ``global_quality``, the one rate-control knob every QSV encoder shares. No B-frame or
+# GOP control exists on any QSV encoder, so neither appears here.
+_COMMON_QSV_ENCODER_SETTINGS: frozenset[str] = frozenset({"preset", "cq", "maxrate", "bufsize"})
+
+QSV_SUPPORTED_ENCODER_SETTINGS_BY_CODEC: dict[str, frozenset[str]] = {
+    "hevc": _COMMON_QSV_ENCODER_SETTINGS | {"profile", "tier"},
+    "h264": _COMMON_QSV_ENCODER_SETTINGS | {"profile"},
+    "av1": _COMMON_QSV_ENCODER_SETTINGS | {"profile", "tile_cols", "tile_rows"},
+}
+
 FIXED_QUALITY_CODECS = frozenset({"ffv1", "prores"})
 """Codecs for editing (FFV1 lossless, ProRes 422 HQ): no CQ, no bitrate cap, and only the CPU encodes them."""
 
@@ -256,6 +274,7 @@ CPU_SUPPORTED_ENCODER_SETTINGS_BY_CODEC: dict[str, frozenset[str]] = {
 _SUPPORTED_ENCODER_SETTINGS_BY_VENDOR = {
     AcceleratorVendor.NVIDIA: SUPPORTED_ENCODER_SETTINGS_BY_CODEC,
     AcceleratorVendor.AMD: AMF_SUPPORTED_ENCODER_SETTINGS_BY_CODEC,
+    AcceleratorVendor.INTEL: QSV_SUPPORTED_ENCODER_SETTINGS_BY_CODEC,
     AcceleratorVendor.CPU: CPU_SUPPORTED_ENCODER_SETTINGS_BY_CODEC,
 }
 

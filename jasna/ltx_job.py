@@ -60,7 +60,7 @@ def encoder_vram_bytes(
 ) -> int:
     """VRAM LTX keeps for the NVENC encode of ``encoder_metadata``'s frames (smart-render
     fragments encode the source frames as they are); ``resolved`` gives that encoder's spec
-    and options. AMF's is not measured."""
+    and options. AMF's and Quick Sync's are not measured."""
     if vendor is not AcceleratorVendor.NVIDIA:
         return 0
     spec, options = resolved()

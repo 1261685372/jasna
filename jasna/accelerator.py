@@ -9,6 +9,7 @@ from enum import StrEnum
 import functools
 import hashlib
 import importlib.util
+import io
 import logging
 import ntpath
 import os
@@ -18,6 +19,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
+import av
 import torch
 import torch.nn.functional as F
 
@@ -128,6 +130,9 @@ def configure_rocm_process_env() -> None:
 class AcceleratorVendor(StrEnum):
     NVIDIA = "nvidia"
     AMD = "amd"
+    # Not a torch vendor: an Intel GPU running Quick Sync's video codecs, which torch cannot
+    # see, so only the video paths resolve to it.
+    INTEL = "intel"
     CPU = "cpu"
 
 
@@ -140,6 +145,37 @@ def vendor_for_device(device: torch.device | str | None = None) -> AcceleratorVe
     if torch.version.cuda:
         return AcceleratorVendor.NVIDIA
     return AcceleratorVendor.CPU
+
+
+@functools.cache
+def intel_qsv_available() -> bool:
+    """Whether this PC's Intel GPU runs Quick Sync. Torch cannot see an iGPU, so one tiny encode
+    asks the driver: ``h264_qsv`` only opens on a machine with that GPU, and its MFX failure is
+    the answer everywhere else. The result is cached for the process; decode and encode share it."""
+    try:
+        with av.open(io.BytesIO(), "w", format="nut") as container:
+            stream = container.add_stream("h264_qsv", rate=30)
+            stream.width = 128
+            stream.height = 128
+            stream.pix_fmt = "nv12"
+            stream.options = {"preset": "veryfast"}
+            frame = av.VideoFrame(128, 128, "nv12")
+            container.encode(frame)
+            container.encode(frame)
+            container.encode(None)
+    except Exception as error:
+        log.debug("Intel Quick Sync probe failed: %s", error)
+        return False
+    return True
+
+
+def video_vendor_for_device(device: torch.device) -> AcceleratorVendor:
+    """The vendor that decodes and encodes this job's video: torch's vendor, or Intel Quick Sync
+    when torch sees no GPU but an Intel GPU runs the QSV encoders (an iGPU-only PC)."""
+    vendor = vendor_for_device(device)
+    if vendor is AcceleratorVendor.CPU and intel_qsv_available():
+        return AcceleratorVendor.INTEL
+    return vendor
 
 
 def is_nvidia_device(device: torch.device | str | None = None) -> bool:
@@ -262,12 +298,6 @@ def has_fast_fp16(device: torch.device | str) -> bool:
     """Whether fp16 math beats fp32 on ``device``: every GPU but those that ``lacks_tensor_cores``."""
     return not (is_nvidia_device(device) and lacks_tensor_cores(
         torch.cuda.get_device_name(device), torch.cuda.get_device_capability(device)))
-
-
-def cuda_arch_name(device: torch.device | str) -> str:
-    """An NVIDIA GPU's compute capability as TensorRT engine names carry it, e.g. ``sm89``."""
-    major, minor = torch.cuda.get_device_capability(device)
-    return f"sm{major}{minor}"
 
 
 def cuda_gpu_uuid(device: torch.device | str) -> str:

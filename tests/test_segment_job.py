@@ -48,7 +48,7 @@ def test_ltx_ranges_past_the_encoder_b_frame_cap_fail_before_any_work(model) -> 
 
 @pytest.mark.parametrize(
     ("encoder_vendor", "max_b_frames", "whole"),
-    [("nvidia", 4, False), ("nvidia", 5, True), ("amd", 3, False), ("amd", 4, True), ("cpu", 0, True)],
+    [("nvidia", 4, False), ("nvidia", 5, True), ("amd", 3, False), ("amd", 4, True), ("intel", 0, True), ("cpu", 0, True)],
 )
 def test_basicvsrpp_ranges_reencode_the_whole_video_past_the_b_frame_cap_or_on_the_cpu(
     encoder_vendor, max_b_frames, whole
@@ -62,6 +62,14 @@ def test_ltx_ranges_fail_before_any_work_with_the_cpu_encoder() -> None:
     config = session_config(restoration_model_name="ltx", codec="h264", encoder_vendor="cpu")
     ltx_range = SegmentRange(2.5, 3.0, SegmentRestoration("ltx", 1))
     with pytest.raises(SmartRenderCompatibilityError, match="CPU video encoder cannot cut LTX ranges"):
+        plan_segment_job(config, Path("in.mp4"), _h264_source(0), (ltx_range,))
+
+
+def test_ltx_ranges_fail_before_any_work_on_quick_sync_even_without_b_frames() -> None:
+    # Quick Sync has no B-frame control, so its H.264 encoder cannot match any source's B-frames.
+    config = session_config(restoration_model_name="ltx", codec="h264", encoder_vendor="intel")
+    ltx_range = SegmentRange(2.5, 3.0, SegmentRestoration("ltx", 1))
+    with pytest.raises(SmartRenderCompatibilityError, match="Quick Sync H.264 encoder cannot match"):
         plan_segment_job(config, Path("in.mp4"), _h264_source(0), (ltx_range,))
 
 
@@ -107,6 +115,7 @@ def _source(codec: str, keyframes: tuple[int, ...], *, max_b_frames: int = 0, **
         ({"restoration_model_name": "ltx", "codec": "hevc"}, {"max_b_frames": 8}, None),
         ({"restoration_model_name": "basicvsrpp", "codec": "h264"}, {"max_b_frames": 5}, "5 consecutive B-frames"),
         ({"restoration_model_name": "ltx", "codec": "h264", "encoder_vendor": "amd"}, {"max_b_frames": 4}, "4 consecutive B-frames"),
+        ({"restoration_model_name": "ltx", "codec": "h264", "encoder_vendor": "intel"}, {"max_b_frames": 0}, "Quick Sync encoder cannot match"),
         ({"restoration_model_name": "basicvsrpp", "encoder_vendor": "cpu"}, {}, "CPU video encoder"),
         ({"restoration_model_name": "ltx", "encoder_vendor": "cpu"}, {}, "CPU video encoder"),
         ({"lut_path": "look.cube"}, {}, "color LUT"),
@@ -116,7 +125,7 @@ def _source(codec: str, keyframes: tuple[int, ...], *, max_b_frames: int = 0, **
     ],
     ids=[
         "h264 at the cap", "ltx h264 at the cap", "hevc with many b-frames", "h264 over the cap", "h264 over the amd cap",
-        "cpu encoder", "ltx cpu encoder", "color lut", "sharpening", "interlaced source", "progressive source",
+        "h264 on quick sync", "cpu encoder", "ltx cpu encoder", "color lut", "sharpening", "interlaced source", "progressive source",
     ],
 )
 def test_a_video_whose_parts_would_be_encoded_again_whole_is_restored_whole_before_any_scan(

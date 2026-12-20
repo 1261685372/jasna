@@ -109,7 +109,14 @@ def _require_ltx_cuts(config: SessionConfig, spliced: SpliceSource) -> None:
             "The CPU video encoder cannot cut LTX ranges out of a video; use the GPU encoder, "
             "restore the ranges with BasicVSR++, or clear them to restore the whole video with LTX"
         )
-    if h264_b_frames_over_cap(spliced.codec, spliced.index, AcceleratorVendor(config.encoder_vendor)):
+    vendor = AcceleratorVendor(config.encoder_vendor)
+    if h264_b_frames_over_cap(spliced.codec, spliced.index, vendor):
+        if vendor is AcceleratorVendor.INTEL:
+            raise SmartRenderCompatibilityError(
+                "The Quick Sync H.264 encoder cannot match this video's B-frames, so LTX ranges "
+                "cannot be cut out of it; restore the ranges with BasicVSR++, or clear them to "
+                "restore the whole video with LTX"
+            )
         raise SmartRenderCompatibilityError(
             f"This H.264 video uses {spliced.index.max_b_frames} consecutive B-frames, more than the GPU encoder "
             "can match, so LTX ranges cannot be cut out of it; restore the ranges with BasicVSR++, "
@@ -181,6 +188,11 @@ def whole_video_reason(config: SessionConfig, spliced: SpliceSource) -> str | No
     if vendor is AcceleratorVendor.CPU:
         return "the CPU video encoder cannot make parts that fit between copied ones"
     if h264_b_frames_over_cap(spliced.codec, spliced.index, vendor):
+        if vendor is AcceleratorVendor.INTEL:
+            return (
+                "the Quick Sync encoder cannot match the video's H.264 B-frames, "
+                "so restored parts cannot sit between copied ones"
+            )
         return (
             f"this H.264 video uses {spliced.index.max_b_frames} consecutive B-frames, "
             "more than the GPU encoder can match"

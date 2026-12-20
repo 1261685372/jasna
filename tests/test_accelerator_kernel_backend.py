@@ -69,7 +69,7 @@ def test_the_cpu_has_no_gpu_kernels():
 
 
 def test_packaged_amd_keeps_prebuilt_kernels_without_importing_triton(monkeypatch, amd_gpu):
-    """A release ships Triton only for UNet 4x; LTX runs on prebuilt kernels without importing it."""
+    """A release ships Triton only for RealPLKSR; LTX runs on prebuilt kernels without importing it."""
     from jasna import tensor_utils
 
     amd_gpu()

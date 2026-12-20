@@ -22,6 +22,8 @@ from jasna.media.splice import (
     _decode_order_cut_keyframes,
     _is_safe_random_access_packet,
     build_splice_plan,
+    h264_b_frames_over_cap,
+    must_reencode_whole_video,
     resolve_smart_encoder_settings,
     validate_smart_render,
 )
@@ -269,6 +271,33 @@ def test_smart_settings_match_source_gop_for_other_codecs(
     )
 
     assert settings == {"cq": 22, "g": 60, "bf": 4}
+
+
+def test_quick_sync_h264_always_cannot_match_the_source_b_frames() -> None:
+    # Quick Sync has no B-frame control at all, so even a source without B-frames cannot be matched.
+    assert h264_b_frames_over_cap("h264", _index(), AcceleratorVendor.INTEL)
+
+    assert not h264_b_frames_over_cap("hevc", _index(), AcceleratorVendor.INTEL)
+    assert not h264_b_frames_over_cap("av1", _index(), AcceleratorVendor.INTEL)
+
+
+def test_quick_sync_h264_ranges_reencode_the_whole_video() -> None:
+    assert must_reencode_whole_video("h264", _index(), AcceleratorVendor.INTEL)
+
+    assert not must_reencode_whole_video("hevc", _index(), AcceleratorVendor.INTEL)
+
+
+def test_quick_sync_settings_keep_the_encoder_default_gop() -> None:
+    settings = resolve_smart_encoder_settings(
+        "hevc",
+        _metadata("hevc"),
+        _index(),
+        {"cq": 22},
+        vendor=AcceleratorVendor.INTEL,
+    )
+
+    # The source's GOP would land in "g" for NVIDIA and AMD; Quick Sync has no GOP-size option.
+    assert settings == {"cq": 22}
 
 
 @pytest.mark.parametrize("codec", ["h264", "hevc", "av1"])

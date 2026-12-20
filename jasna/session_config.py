@@ -40,7 +40,7 @@ LTX_AUTO_DEFAULT_PERCENT = 9
 # the crossfade after a window's unfused lead frames.
 LTX_OVERLAP_CHOICES = (17, 25, 33, 41, 49)
 LTX_DEFAULT_OVERLAP = 17
-SecondaryRestorationName = Literal["none", "unet-4x", "tvai", "rtx-super-res"]
+SecondaryRestorationName = Literal["none", "realplksr", "tvai", "rtx-super-res"]
 LTX_SECONDARY_RESTORATIONS: tuple[SecondaryRestorationName, ...] = ("none", "rtx-super-res")
 """What LTX restoration supports; the small mosaics it routes to BasicVSR++ get none."""
 
@@ -56,7 +56,7 @@ CodecName = Literal["hevc", "h264", "av1", "ffv1", "prores"]
 DEFAULT_CODEC: CodecName = "hevc"
 VideoEncoderName = Literal["gpu", "cpu"]
 """The user's encoder choice; "gpu" encodes on the CPU when the GPU cannot."""
-EncoderVendorName = Literal["nvidia", "amd", "cpu"]
+EncoderVendorName = Literal["nvidia", "amd", "intel", "cpu"]
 """Whose encoder a job runs (``video_encoder.resolve_encoder_vendor``)."""
 LtxVaeName = Literal["auto", "full", "half", "max"]
 """An LTX video encoder or decoder size; "auto" is the model's own default."""

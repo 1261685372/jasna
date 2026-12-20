@@ -31,7 +31,7 @@ def _cli_config(extra_args: list[str] | None = None):
         encoder_vendor="nvidia",
         encoder_settings={},
         detection_model_name="rfdetr-v6",
-        detection_model_path=GUI_WEIGHTS_DIR / "rfdetr-v6.onnx",
+        detection_model_path=GUI_WEIGHTS_DIR / "rfdetr-v6.pt",
         detection_score_threshold=recommended_score_threshold("rfdetr-v6") if threshold is None else threshold,
         restoration_model_path=GUI_WEIGHTS_DIR / default_restoration_model_path("basicvsrpp").name,
         lut_path=None,
@@ -116,9 +116,9 @@ def test_gui_config_trims_the_lut_path_and_hides_the_terminal_progress_bar() -> 
 
 @pytest.mark.parametrize(("secondary", "routing", "expected"), [
     ("rtx-super-res", False, "rtx-super-res"),
-    ("unet-4x", False, "none"),
+    ("realplksr", False, "none"),
     ("tvai", False, "none"),
-    ("unet-4x", True, "none"),
+    ("realplksr", True, "none"),
     ("rtx-super-res", True, "rtx-super-res"),
 ])
 def test_gui_ltx_keeps_only_the_secondary_restoration_it_supports(secondary, routing, expected) -> None:
@@ -148,13 +148,13 @@ def test_gui_image_session_requires_installed_sd15_bundle(monkeypatch) -> None:
         ({"restoration_model_name": "ltx", "secondary_restoration": "rtx-super-res"}, False, False, []),
         ({"restoration_model_name": "ltx", "secondary_restoration": "tvai", "denoise_strength": "low"}, False, False,
          ["ltx_secondary", "ltx_denoise"]),
-        ({"restoration_model_name": "ltx", "ltx_auto_split_percent": 10.0, "secondary_restoration": "unet-4x",
+        ({"restoration_model_name": "ltx", "ltx_auto_split_percent": 10.0, "secondary_restoration": "realplksr",
           "denoise_strength": "high"}, False, False, ["ltx_secondary"]),
         ({"restoration_model_name": "ltx", "secondary_restoration": "tvai", "tvai_denoise": True}, False, False,
          ["ltx_secondary", "tvai_denoise_without_tvai"]),
         ({"secondary_restoration": "tvai", "tvai_denoise": True}, False, False, []),
         ({"tvai_denoise": True}, False, False, ["tvai_denoise_without_tvai"]),
-        ({"restoration_model_name": "none", "restoration_model_path": None, "secondary_restoration": "unet-4x",
+        ({"restoration_model_name": "none", "restoration_model_path": None, "secondary_restoration": "realplksr",
           "denoise_strength": "low"}, True, False,
          ["ranges_need_restoration_model", "secondary_without_restoration_model", "denoise_without_restoration_model"]),
         ({"upscale_model": "span", "frame_generation": "2x", "fmp4": True}, True, False,

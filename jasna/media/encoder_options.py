@@ -96,6 +96,16 @@ def _amf_default_options(codec: str, **codec_options: str) -> dict[str, str]:
     }
 
 
+def _qsv_default_options(codec: str, **codec_options: str) -> dict[str, str]:
+    """One preset and one quality level for every Quick Sync encoder: ``global_quality`` is the
+    rate-control knob QSV shares, the way each other vendor's encoder takes its quality level."""
+    return {
+        "preset": "medium",
+        "global_quality": str(encoder_cq_spec(codec, AcceleratorVendor.INTEL).default),
+        **codec_options,
+    }
+
+
 NVENC_SMART_FRAGMENT_OPTIONS = MappingProxyType({"forced-idr": "1"})
 AMF_SMART_FRAGMENT_OPTIONS = MappingProxyType({"forced_idr": "1"})
 
@@ -144,6 +154,14 @@ AMF_ENCODER_SPECS: dict[str, EncoderSpec] = _encoder_specs("amf", {
     "av1": _amf_default_options("av1", aq_mode="none", profile="main", bitdepth="10"),
 })
 
+# No B-frame or GOP control exists on any QSV encoder, so the defaults carry only the preset and
+# the quality level; HEVC's ``main10`` matches the 10-bit frames Jasna hands over, as AMF's does.
+INTEL_ENCODER_SPECS: dict[str, EncoderSpec] = _encoder_specs("qsv", {
+    "hevc": _qsv_default_options("hevc", profile="main10"),
+    "h264": _qsv_default_options("h264"),
+    "av1": _qsv_default_options("av1"),
+})
+
 _CPU_CRF_DEFAULTS = {codec: str(encoder_cq_spec(codec, AcceleratorVendor.CPU).default) for codec in _FRAME_FORMATS}
 
 # The frame formats above are what Jasna hands over; PyAV converts them to the
@@ -167,6 +185,7 @@ CPU_ENCODER_SPECS: dict[str, EncoderSpec] = {
 SPECS_BY_ENCODER_VENDOR = {
     AcceleratorVendor.NVIDIA: ENCODER_SPECS,
     AcceleratorVendor.AMD: AMF_ENCODER_SPECS,
+    AcceleratorVendor.INTEL: INTEL_ENCODER_SPECS,
     AcceleratorVendor.CPU: CPU_ENCODER_SPECS,
 }
 
@@ -369,6 +388,11 @@ def resolve_encoder_options(
             overrides["spatial_aq"] = overrides.pop("spatial-aq")
         if vendor is AcceleratorVendor.AMD:
             _normalize_amf_cq(codec, overrides, encoder_options, ten_bit=spec.ten_bit)
+        elif vendor is AcceleratorVendor.INTEL:
+            # Quick Sync's rate control names the quality level ``global_quality``; there is no
+            # ``cq`` option to map onto.
+            if "cq" in overrides:
+                overrides["global_quality"] = overrides.pop("cq")
         elif vendor is AcceleratorVendor.CPU:
             if "cq" in overrides:
                 overrides["crf"] = overrides.pop("cq")
@@ -381,7 +405,15 @@ def resolve_encoder_options(
         vendor is AcceleratorVendor.AMD
         and overrides.get("rc", encoder_options["rc"]) in {"cqp", "0"}
     )
-    if "maxrate" not in overrides and not uses_amf_cqp and codec not in FIXED_QUALITY_CODECS:
+    # Quick Sync gets no ceiling of its own: once a ``maxrate`` exists its rate control switches
+    # to VBR and drops ``global_quality``, and the quality level is the knob resolved above. A
+    # ``maxrate`` the user set themselves still applies.
+    if (
+        "maxrate" not in overrides
+        and not uses_amf_cqp
+        and vendor is not AcceleratorVendor.INTEL
+        and codec not in FIXED_QUALITY_CODECS
+    ):
         encoder_options.update(
             source_bitrate_cap_options(metadata, output_codec=codec, vendor=vendor, frame_generation=frame_generation)
         )
@@ -399,7 +431,10 @@ def resolve_encoder_options(
     ):
         encoder_options["rc-lookahead"] = str(lookahead_within_b_frame_surfaces(int(encoder_options["bf"])))
     if smart_fragment:
+        # Quick Sync spells the option the AMF way; NVENC wants its own dash-spelled spelling.
         encoder_options.update(
-            AMF_SMART_FRAGMENT_OPTIONS if vendor is AcceleratorVendor.AMD else NVENC_SMART_FRAGMENT_OPTIONS
+            AMF_SMART_FRAGMENT_OPTIONS
+            if vendor in (AcceleratorVendor.AMD, AcceleratorVendor.INTEL)
+            else NVENC_SMART_FRAGMENT_OPTIONS
         )
     return spec, encoder_options

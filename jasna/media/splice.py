@@ -318,6 +318,9 @@ H264_SMART_MAX_B_FRAMES = {
 def h264_b_frames_over_cap(codec: str, index: KeyframeIndex, vendor: AcceleratorVendor) -> bool:
     """Whether the vendor's encoder cannot match the source's B-frames, so a range job
     re-encodes the whole video instead of cutting its ranges out."""
+    if vendor is AcceleratorVendor.INTEL:
+        # Quick Sync has no B-frame control at all: whatever the source uses cannot be matched.
+        return canonical_codec(codec) == "h264"
     cap = H264_SMART_MAX_B_FRAMES.get(vendor)
     return canonical_codec(codec) == "h264" and cap is not None and index.max_b_frames > cap
 
@@ -325,7 +328,7 @@ def h264_b_frames_over_cap(codec: str, index: KeyframeIndex, vendor: Accelerator
 def must_reencode_whole_video(codec: str, index: KeyframeIndex, encoder_vendor: AcceleratorVendor) -> bool:
     """Whether a range job re-encodes the whole video: the CPU encoders are not matched to
     the source's stream, so their parts cannot sit between copied ones, and neither can the
-    GPU encoder's past its H.264 B-frame cap."""
+    GPU encoder's past its H.264 B-frame cap — or Quick Sync's, which has none to control."""
     return encoder_vendor is AcceleratorVendor.CPU or h264_b_frames_over_cap(codec, index, encoder_vendor)
 
 
@@ -348,7 +351,8 @@ def resolve_smart_encoder_settings(
     full re-encode."""
     resolved = dict(settings)
     source_gop_size = _source_gop_size(index, metadata.mean_fps)
-    if source_gop_size is not None:
+    # Quick Sync has no GOP-size option, so its fragments keep the encoder's default GOP.
+    if source_gop_size is not None and vendor is not AcceleratorVendor.INTEL:
         resolved["g"] = source_gop_size
 
     if canonical_codec(codec) != "h264":

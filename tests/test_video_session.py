@@ -20,7 +20,7 @@ pytestmark = pytest.mark.usefixtures("nvidia_vendor")
     [
         ({}, True),
         ({"detection_model": "lada-yolo-v2"}, False),
-        ({"secondary_restoration": "unet-4x"}, False),
+        ({"secondary_restoration": "realplksr"}, False),
         ({"max_clip_size": 60}, False),
         ({"fp16_mode": False}, False),
         ({"encoder_cq": 30, "codec": "h264"}, True),

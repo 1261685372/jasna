@@ -20,6 +20,20 @@ from jasna.os_utils import resolve_executable
 from jasna.segment_job import splice_source
 from factories import session_config, write_interlaced_source
 
+
+def _vali_fork_available() -> bool:
+    try:
+        import python_vali as vali
+    except ImportError:
+        return False
+    return hasattr(vali.PyDecoder, "DecodeSingleSurfaceAsyncDetailed")
+
+
+_VALI_BACKEND = pytest.param(
+    "vali", marks=pytest.mark.skipif(not _vali_fork_available(), reason="needs the python_vali fork")
+)
+
+
 def _bwdif_graph(width: int, height: int, pixel_format: str, field_order: str, mode: str):
     graph = av.filter.Graph()
     source = graph.add_buffer(width=width, height=height, format=pixel_format, time_base=Fraction(1, 25))
@@ -289,7 +303,8 @@ def test_every_backend_reads_interlaced_video_as_ffmpeg_bwdif_shows_it(
     # FFmpeg's output time base is half the source's at either rate.
     expected_pts = ffmpeg_pts if metadata.field_rate else [pts // 2 for pts in ffmpeg_pts]
 
-    for backend in ("vali", "pyav-hw", "pyav-sw"):
+    backends = ("vali", "pyav-hw", "pyav-sw") if _vali_fork_available() else ("pyav-hw", "pyav-sw")
+    for backend in backends:
         frames, pts = _read(source, metadata, backend, deinterlace)
         assert pts == expected_pts, backend
         assert torch.equal(frames, expected), backend
@@ -309,7 +324,7 @@ def test_off_keeps_the_interlaced_frames(tmp_path) -> None:
 
 
 @requires_gpu
-@pytest.mark.parametrize("backend", ["vali", "pyav-sw"])
+@pytest.mark.parametrize("backend", [_VALI_BACKEND, "pyav-sw"])
 @pytest.mark.parametrize("deinterlace", ["fast", "double"])
 def test_a_frame_stride_keeps_every_nth_deinterlaced_frame(tmp_path, backend: str, deinterlace: str) -> None:
     source = write_interlaced_source(tmp_path / "interlaced.mp4", "tff", coded_interlaced=True)
@@ -322,7 +337,7 @@ def test_a_frame_stride_keeps_every_nth_deinterlaced_frame(tmp_path, backend: st
 
 
 @requires_gpu
-@pytest.mark.parametrize("backend", ["vali", "pyav-hw", "pyav-sw"])
+@pytest.mark.parametrize("backend", [_VALI_BACKEND, "pyav-hw", "pyav-sw"])
 @pytest.mark.parametrize("deinterlace", ["fast", "double"])
 def test_a_seek_deinterlaces_like_a_pass_from_the_start(tmp_path, backend: str, deinterlace: str) -> None:
     source = write_interlaced_source(tmp_path / "interlaced.mp4", "tff", coded_interlaced=True)

@@ -18,12 +18,13 @@ from av.video.reformatter import ColorRange as AvColorRange, VideoReformatter
 from jasna.accelerator import (
     AcceleratorVendor,
     current_stream,
+    intel_qsv_available,
     limit_amf_to_gpu,
     new_event,
     new_stream,
     set_device,
     stream_context,
-    vendor_for_device,
+    video_vendor_for_device,
 )
 from jasna.gpu_memory import gpu_refused_allocation, log_memory_decision
 from jasna.media.container_utils import demux_video, idle_decoder_threads, keyframe_seek_pts
@@ -643,6 +644,9 @@ class _PyAvFrameSource:
                 ctx.thread_type = "AUTO"
             elif vendor is AcceleratorVendor.AMD:
                 self._setup_amf_decoder(ctx)
+            elif vendor is AcceleratorVendor.INTEL:
+                if not self._setup_qsv_decoder(ctx):
+                    ctx.thread_type = "AUTO"
             elif not ctx.is_hwaccel:
                 if vendor is AcceleratorVendor.NVIDIA:
                     self._setup_nvdec_decoder(ctx)
@@ -702,6 +706,8 @@ class _PyAvFrameSource:
             self._decoder_ctx = decoder
             _log_choice("Using AMF hardware decoder %s for %s", decoder_name, self.file)
         except (ValueError, av.FFmpegError, RuntimeError) as exc:
+            if self._setup_qsv_decoder(source_ctx):
+                return
             source_ctx.thread_type = "AUTO"
             log.warning(
                 "AMF cannot decode %s (codec %s): %s; using FFmpeg software "
@@ -710,6 +716,43 @@ class _PyAvFrameSource:
                 self.metadata.codec_name,
                 exc,
             )
+
+    def _setup_qsv_decoder(self, source_ctx) -> bool:
+        """Decode on the Intel GPU's Quick Sync. Like the AMF decoder it opens standalone —
+        FFmpeg creates its own MFX session — and hands back software frames (NV12 for an 8-bit
+        stream, P010 for a 10-bit one). False when this PC has no Intel GPU running Quick Sync,
+        Quick Sync has no decoder for the codec, or the decoder refuses the stream; the caller
+        then falls back to software decoding."""
+        if not intel_qsv_available():
+            return False
+        decoder_name = {
+            "h264": "h264_qsv",
+            "hevc": "hevc_qsv",
+            "av1": "av1_qsv",
+        }.get(str(self.metadata.codec_name).lower())
+        if decoder_name is None:
+            log.info("Quick Sync has no %s decoder; decoding %s on the CPU", self.metadata.codec_name, self.file)
+            return False
+        try:
+            decoder = av.CodecContext.create(decoder_name, "r")
+            decoder.extradata = source_ctx.extradata
+            decoder.width = source_ctx.width
+            decoder.height = source_ctx.height
+            # Decoder timing comes from packets (PyAV rejects time_base), and an unset
+            # sample aspect ratio falls back to square pixels, as with the AMF decoder.
+            if source_ctx.framerate is not None:
+                decoder.framerate = source_ctx.framerate
+            if source_ctx.sample_aspect_ratio is not None:
+                decoder.sample_aspect_ratio = source_ctx.sample_aspect_ratio
+            else:
+                decoder.sample_aspect_ratio = Fraction(1, 1)
+            decoder.open(strict=False)
+        except (ValueError, av.FFmpegError, RuntimeError) as exc:
+            log.warning("Quick Sync cannot decode %s (codec %s): %s", self.file, self.metadata.codec_name, exc)
+            return False
+        self._decoder_ctx = decoder
+        log.info("Using Quick Sync hardware decoder %s for %s", decoder_name, self.file)
+        return True
 
     def _setup_nvdec_decoder(self, source_ctx) -> None:
         decoder_name = _NVDEC_DECODER_OVERRIDES.get(str(self.metadata.codec_name).lower())
@@ -745,6 +788,8 @@ class _PyAvFrameSource:
             self._decoder_ctx = decoder
             _log_choice("Using NVDEC decoder %s for %s", decoder_name, self.file)
         except (ValueError, av.FFmpegError, RuntimeError) as exc:
+            if self._setup_qsv_decoder(source_ctx):
+                return
             source_ctx.thread_type = "AUTO"
             log.warning(
                 "NVDEC decoder %s unavailable for %s (codec %s): %s; using FFmpeg "
@@ -990,7 +1035,7 @@ class VideoReader:
         self.frame_stride = frame_stride
         self.decode_backend = decode_backend
         self.field_order = None if deinterlace == "off" else metadata.interlaced_field_order
-        self.vendor = vendor_for_device(device)
+        self.vendor = video_vendor_for_device(device)
         self._source: _ValiFrameSource | _PyAvFrameSource | None = None
         self._prefetcher: BatchPrefetcher | None = None
 
@@ -1060,12 +1105,16 @@ class VideoReader:
         # With seek_ts, strided selection re-anchors at the first decoded frame
         # after the seek instead of the start of the file: sample phase is only
         # stable relative to the seek target.
-        if self.vendor is not AcceleratorVendor.AMD or isinstance(threading.current_thread(), _PrefetchThread):
+        if (
+            self.vendor not in (AcceleratorVendor.AMD, AcceleratorVendor.INTEL)
+            or isinstance(threading.current_thread(), _PrefetchThread)
+        ):
             yield from self._source.frames(seek_ts)
             return
-        # AMD decodes on the CPU (AMF downloads every surface), so decode on a
-        # thread of its own instead of between the consumer's batches. A caller
-        # that reads through its own BatchPrefetcher is on such a thread already.
+        # The AMF and Quick Sync decoders deliver frames in system memory, so their
+        # decoding is CPU-bound work: run it on a thread of its own instead of
+        # between the consumer's batches. A caller that reads through its own
+        # BatchPrefetcher is on such a thread already.
         self._close_prefetcher()
         prefetcher = BatchPrefetcher(self._source.frames(seek_ts), self.device)
         self._prefetcher = prefetcher
