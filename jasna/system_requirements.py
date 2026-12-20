@@ -16,7 +16,6 @@ from pathlib import Path
 from jasna._frozen import is_frozen
 from jasna.nvidia_gpus import read_nvidia_gpus
 from jasna.os_utils import (
-    DATACENTER_NVIDIA_COMPUTE,
     find_executable,
     install_dir,
     subprocess_no_window_kwargs,
@@ -26,8 +25,10 @@ from jasna.rocm_bootstrap import is_rocm_build
 
 logger = logging.getLogger(__name__)
 
-MIN_GPU_COMPUTE = (7, 5)
-MIN_DRIVER_VERSION = 580 if sys.platform == "linux" else 610
+MIN_GPU_COMPUTE = (7, 0)
+# The oldest driver the CUDA 12.x wheels run on: 525.60.13 on Linux, 527.57 on
+# Windows (the 525 branch's major; the check compares majors only).
+MIN_DRIVER_VERSION = 525
 MIN_AMD_WINDOWS_DRIVER = (32, 0, 21017, 2052)
 # AMD's loaded module version ends in the driver release: 30100200 = 30.10.2.
 MIN_AMD_LINUX_DRIVER_RELEASE = 30100200
@@ -59,15 +60,7 @@ def check_supported_gpu(
     capability = torch.cuda.get_device_capability(device)
     if capability < MIN_GPU_COMPUTE:
         return False, ("compute_too_low", capability[0], capability[1])
-    if is_frozen() and capability in DATACENTER_NVIDIA_COMPUTE and not _ships_tensorrt_builder(capability):
-        return False, ("datacenter_unsupported", torch.cuda.get_device_name(device))
     return True, torch.cuda.get_device_name(device)
-
-
-def _ships_tensorrt_builder(capability: tuple[int, int]) -> bool:
-    root = install_dir()
-    pattern = f"*builder_resource_sm{capability[0]}{capability[1]}[._]*"
-    return any(any(directory.glob(pattern)) for directory in (root, root / "tensorrt_libs"))
 
 
 def gpu_check_error(result: str | tuple) -> str:
@@ -76,10 +69,8 @@ def gpu_check_error(result: str | tuple) -> str:
         return "No compatible GPU was found for this Jasna build."
     if result[0] == "arch_unsupported":
         return f"This AMD GPU ({result[1]}) is not supported by this Jasna build."
-    if result[0] == "datacenter_unsupported":
-        return f"Jasna doesn't support data-center GPUs like A100, H100 or B200 (GPU: {result[1]}). Use an RTX GPU."
     _, major, minor = result
-    return f"Compute capability 7.5+ required (GPU: {major}.{minor})."
+    return f"Compute capability 7.0+ required (GPU: {major}.{minor})."
 
 
 def unused_nvidia_card(*, gpu_runs_ltx: bool) -> str | None:

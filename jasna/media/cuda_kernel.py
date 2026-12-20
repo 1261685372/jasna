@@ -41,10 +41,16 @@ _LAUNCH_ARGTYPES = [
 ]
 
 
+FATBIN_MIN_NVIDIA_COMPUTE = (7, 5)
+"""The oldest NVIDIA compute the ``.fatbin`` images target: ``scripts/build_fatbins.sh``
+builds SASS from ``sm_75`` up and embeds PTX for compute_75 only, so a ``sm_70``
+device (Tesla V100) cannot load them and runs the Torch equivalents instead."""
+
+
 def has_precompiled_kernels(device: torch.device | str) -> bool:
     """Whether ``device`` runs the precompiled kernels instead of their Torch equivalents."""
     if is_nvidia_device(device):
-        return True
+        return torch.cuda.get_device_capability(torch.device(device)) >= FATBIN_MIN_NVIDIA_COMPUTE
     if not is_amd_device(device):
         return False
     return amd_gpu_architecture(device) in HIP_KERNEL_ARCHITECTURES

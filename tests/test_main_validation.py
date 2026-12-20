@@ -292,8 +292,8 @@ def test_ltx_on_an_old_linux_kernel_is_a_usage_error(tmp_path, capsys, model):
     [
         (["--restoration-model-name", "ltx-undistilled", "--ltx-auto-split", "0", "--denoise", "low"], (),
          "--restoration-model-name ltx-undistilled supports --denoise only with --ltx-auto-split"),
-        (["--restoration-model-name", "ltx", "--ltx-auto-split", "10", "--secondary-restoration", "unet-4x"], (),
-         "--restoration-model-name ltx does not support --secondary-restoration unet-4x"),
+        (["--restoration-model-name", "ltx", "--ltx-auto-split", "10", "--secondary-restoration", "realplksr"], (),
+         "--restoration-model-name ltx does not support --secondary-restoration realplksr"),
         ([], ("--input",), "input not found"),
     ],
 )
@@ -308,7 +308,7 @@ def test_argument_mistakes_are_reported_before_the_gpu_check(tmp_path, capsys, a
 
 @pytest.mark.parametrize(
     ("gpu", "message"),
-    [("no_cuda", "No compatible GPU was found"), (("GPU", 5, 0), "Compute capability 7.5+ required (GPU: 5.0)")],
+    [("no_cuda", "No compatible GPU was found"), (("GPU", 5, 0), "Compute capability 7.0+ required (GPU: 5.0)")],
 )
 def test_an_unsupported_gpu_stops_the_cli(tmp_path, capsys, gpu, message):
     with (

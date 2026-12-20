@@ -12,38 +12,6 @@ from conftest import requires_nvidia
 from jasna.mosaic.yolo import YoloMosaicDetectionModel, _batched_nms_keep
 
 
-def _mock_engine_path():
-    p = MagicMock()
-    p.exists.return_value = True
-    p.suffix = ".engine"
-    return p
-
-
-def _build_yolo_model(*, batch_size=2, imgsz=640):
-    mock_runner = MagicMock()
-    mock_runner.input_names = ["images"]
-    mock_runner.input_dtypes = {"images": torch.float32}
-
-    pred = torch.zeros(batch_size, 4 + 1 + 32, 100)
-    proto = torch.zeros(batch_size, 32, imgsz // 4, imgsz // 4)
-    outs = {"pred": pred, "proto": proto}
-    mock_runner.infer.return_value = outs
-    mock_runner.outputs = outs
-
-    with (
-        patch("jasna.mosaic.yolo.get_yolo_tensorrt_engine_path", return_value=_mock_engine_path()),
-        patch("torch.cuda.get_device_capability", return_value=(8, 9)),
-        patch("jasna.trt.trt_runner.TrtRunner", return_value=mock_runner),
-    ):
-        model = YoloMosaicDetectionModel(
-            model_path=Path("model.pt"),
-            batch_size=batch_size,
-            device=torch.device("cuda:0"),
-            imgsz=imgsz,
-        )
-    return model, mock_runner
-
-
 def _centered_detection(anchors: int = 100) -> torch.Tensor:
     """Raw (1, 4 + 1 + 32, anchors) prediction with one confident 100x100 box centred in a 640x640 input."""
     pred = torch.zeros(1, 4 + 1 + 32, anchors)
@@ -109,12 +77,11 @@ class TestYoloCall:
     @requires_nvidia
     @pytest.mark.usefixtures("nvidia_vendor")
     def test_call_no_detections(self):
-        model, mock_runner = _build_yolo_model(batch_size=1, imgsz=640)
+        model, mock_ab = _build_yolo_autobackend(batch_size=1, imgsz=640, device=torch.device("cuda:0"))
 
         pred = torch.zeros(1, 4 + 1 + 32, 100)
         pred[:, 4, :] = -10.0
-        proto = torch.zeros(1, 32, 160, 160)
-        mock_runner.infer.return_value = {"pred": pred, "proto": proto}
+        mock_ab.return_value = (pred, torch.zeros(1, 32, 160, 160))
 
         frames = torch.randint(0, 256, (1, 3, 480, 640), dtype=torch.uint8, device="cuda:0")
         det = model(frames, target_hw=(480, 640))
@@ -126,8 +93,8 @@ class TestYoloCall:
     @requires_nvidia
     @pytest.mark.usefixtures("nvidia_vendor")
     def test_call_with_detections(self):
-        model, mock_runner = _build_yolo_model(batch_size=1, imgsz=640)
-        mock_runner.infer.return_value = {"pred": _centered_detection(), "proto": torch.ones(1, 32, 160, 160)}
+        model, mock_ab = _build_yolo_autobackend(batch_size=1, imgsz=640, device=torch.device("cuda:0"))
+        mock_ab.return_value = (_centered_detection(), torch.ones(1, 32, 160, 160))
 
         frames = torch.randint(0, 256, (1, 3, 480, 640), dtype=torch.uint8, device="cuda:0")
         det = model(frames, target_hw=(480, 640))
@@ -136,7 +103,7 @@ class TestYoloCall:
         assert det.masks[0].shape[0] == 1 and det.masks[0].any()
 
 
-def _build_yolo_autobackend(*, batch_size=1, imgsz=640, stride=torch.tensor([32.0])):
+def _build_yolo_autobackend(*, batch_size=1, imgsz=640, stride=torch.tensor([32.0]), device=torch.device("cpu")):
     mock_instance = MagicMock()
     mock_instance.fp16 = False
     mock_instance.names = {0: "mosaic"}
@@ -148,7 +115,7 @@ def _build_yolo_autobackend(*, batch_size=1, imgsz=640, stride=torch.tensor([32.
         model = YoloMosaicDetectionModel(
             model_path=Path("model.pt"),
             batch_size=batch_size,
-            device=torch.device("cpu"),
+            device=device,
             imgsz=imgsz,
             fp16=False,
         )

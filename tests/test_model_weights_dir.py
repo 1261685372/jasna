@@ -36,13 +36,13 @@ def test_model_weights_dir_when_frozen_is_next_to_executable(frozen_executable, 
 
 def test_detection_model_weights_path_uses_helper(frozen_executable, tmp_path: Path) -> None:
     p = detection_registry.detection_model_weights_path("rfdetr-v5")
-    assert p == tmp_path / "model_weights" / "rfdetr-v5.onnx"
+    assert p == tmp_path / "model_weights" / "rfdetr-v5.pt"
 
 
 def test_discover_available_detection_models_uses_helper(frozen_executable, tmp_path: Path) -> None:
     weights_dir = tmp_path / "model_weights"
     weights_dir.mkdir()
-    (weights_dir / "rfdetr-v5.onnx").touch()
+    (weights_dir / "rfdetr-v5.pt").touch()
     (weights_dir / "lada_mosaic_detection_model_v4_fast.pt").touch()
 
     names = detection_registry.discover_available_detection_models()
@@ -53,7 +53,7 @@ def test_discover_available_detection_models_uses_helper(frozen_executable, tmp_
 def test_discover_available_detection_models_explicit_dir_overrides(tmp_path: Path) -> None:
     weights_dir = tmp_path / "weights"
     weights_dir.mkdir()
-    (weights_dir / "rfdetr-v3.onnx").touch()
+    (weights_dir / "rfdetr-v3.pt").touch()
 
     names = detection_registry.discover_available_detection_models(weights_dir)
     assert names == ["rfdetr-v3"]

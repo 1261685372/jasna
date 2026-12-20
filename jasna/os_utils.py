@@ -20,10 +20,6 @@ from jasna._frozen import is_frozen
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
-# A100, H100, B200. TensorRT builds engines only with its builder resource for the GPU's own SM,
-# and releases may leave these out.
-DATACENTER_NVIDIA_COMPUTE = frozenset({(8, 0), (9, 0), (10, 0)})
-
 
 def get_application_executable() -> str:
     """Return the running application for subprocess launches."""
@@ -283,7 +279,7 @@ def confirm_in_terminal(prompt: str) -> bool | None:
 
 
 def exit_without_joining_threads() -> None:
-    """End the process without waiting for non-daemon threads that CUDA/TensorRT may leave running, after the atexit
+    """End the process without waiting for non-daemon threads that CUDA may leave running, after the atexit
     handlers a normal exit runs (freeing the online license slot, stopping LTX workers, removing code caches)."""
     atexit._run_exitfuncs()
     os._exit(0)

@@ -286,7 +286,7 @@ def test_amd_without_triton_runs_the_int8_linears_on_comfy_kitchen(monkeypatch):
 
 
 def test_packaged_amd_runs_the_int8_linears_on_comfy_kitchen_without_importing_triton(monkeypatch, amd_gpu):
-    """A release ships Triton only for UNet 4x; LTX runs on prebuilt kernels without importing it."""
+    """A release ships Triton only for RealPLKSR; LTX runs on prebuilt kernels without importing it."""
     from jasna import accelerator
 
     _install_comfy_kitchen(monkeypatch, lambda x, *args, **options: x)

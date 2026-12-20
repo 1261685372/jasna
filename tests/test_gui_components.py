@@ -254,7 +254,8 @@ def test_control_bar_shows_the_ltx_step_instead_of_fps(tk_root) -> None:
     assert control_bar._fps_label.cget("text") == "FPS: 30.0"
 
 
-def test_status_text_names_the_ltx_step_its_share_and_time_left() -> None:
+def test_status_text_names_the_ltx_step_its_share_and_time_left(gui_language) -> None:
+    gui_language("en")
     assert status_text(0.0, StageProgress("scan", 1, 4, 0.0, 0.0), trial=False) == "Step 1 of 4: Finding mosaics…"
     assert status_text(0.0, StageProgress("scan", 1, 4, 0.456, 0.0), trial=False) == "Step 1 of 4: Finding mosaics 45%"
     assert (
@@ -275,7 +276,8 @@ def test_control_bar_progress_rows_fit_its_height(tk_root) -> None:
     assert control_bar._fps_label.winfo_ismapped() and control_bar._eta_label.winfo_ismapped()
 
 
-def test_job_item_shows_the_ltx_step_in_place_of_fps(tk_root) -> None:
+def test_job_item_shows_the_ltx_step_in_place_of_fps(tk_root, gui_language) -> None:
+    gui_language("en")
     item = _job_item(tk_root)
     item.set_fps_eta(0.0, 0.0, StageProgress("scan", 1, 4, 0.456, 30.0))
     assert item._fps_label.cget("text") == "Step 1/4: 45%"

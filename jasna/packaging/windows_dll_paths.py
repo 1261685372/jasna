@@ -75,7 +75,7 @@ def sanitize_windows_path_for_cuda(path_value: str, *, preferred_dirs: list[str]
 # Packaged DLL folders outside the dist root. Every bundled DLL lives exactly once, in the
 # folder its package loads it from; these folders make each one reachable by name too.
 FROZEN_PACKAGE_DLL_DIRECTORIES = (
-    "torch/lib", "tensorrt_libs", "nvvfx", "nvvfx/libs", "torch_tensorrt/lib", "tools", "vlc",
+    "torch/lib", "nvvfx", "nvvfx/libs", "tools", "vlc",
 )
 
 

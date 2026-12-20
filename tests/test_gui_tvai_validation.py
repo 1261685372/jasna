@@ -133,7 +133,7 @@ def test_validate_gui_start_names_the_videos_whose_ranges_cannot_use_a_setting()
 
 
 @pytest.mark.parametrize("denoise_strength", ["none", "medium"])
-@pytest.mark.parametrize("secondary_restoration", ["none", "unet-4x", "tvai", "rtx-super-res"])
+@pytest.mark.parametrize("secondary_restoration", ["none", "realplksr", "tvai", "rtx-super-res"])
 @pytest.mark.parametrize(
     ("restoration_model", "auto_split", "tvai_checked"),
     [

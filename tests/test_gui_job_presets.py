@@ -12,8 +12,7 @@ import pytest
 
 from factories import gui_processor, job_queue, pick
 from jasna.accelerator import AcceleratorVendor
-from jasna.gui import engine_preflight, preset_bar
-from jasna.gui.engine_preflight import EnginePreflightResult
+from jasna.gui import preset_bar
 from jasna.gui.gpu_support import GpuSupport, fit_to_gpu
 from jasna.gui.job_list_item import shorten_to_width
 from jasna.locales import t
@@ -262,7 +261,6 @@ def test_deleting_a_preset_moves_its_videos_back_to_the_current_settings(jasna_a
 def test_a_preset_picked_while_the_queue_runs_must_pass_the_start_checks(
     jasna_app, fake_job_pipelines, tmp_path, monkeypatch
 ) -> None:
-    monkeypatch.setattr(engine_preflight, "run_engine_preflight", lambda _settings, _jobs: EnginePreflightResult(requirements=()))
     errors: list[str] = []
     monkeypatch.setattr(messagebox, "showerror", lambda _title, message, **_kwargs: errors.append(message))
     jasna_app._preset_manager.create_preset("Broken", AppSettings(post_export_action="command", post_export_command=""))

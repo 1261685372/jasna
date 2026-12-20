@@ -314,23 +314,25 @@ def test_player_secondary_options_follow_gpu_and_model_availability(
     monkeypatch,
     tmp_path,
 ) -> None:
-    from jasna import accelerator, engine_paths
+    from jasna import accelerator
+    from jasna.restorer import realplksr_secondary_restorer
 
     monkeypatch.setattr(accelerator, "vendor_for_device", lambda: accelerator.AcceleratorVendor.NVIDIA)
-    monkeypatch.setattr(engine_paths, "UNET4X_ONNX_PATH", tmp_path / "missing.onnx")
-    monkeypatch.setattr(engine_paths, "UNET4X_ONNX_ENC_PATH", tmp_path / "missing.enc")
+    monkeypatch.setattr(realplksr_secondary_restorer, "realplksr_weights_path", lambda: tmp_path / "missing.safetensors")
 
     assert available_player_secondary_restorations() == ("none", "rtx-super-res")
 
-    engine_paths.UNET4X_ONNX_PATH.touch()
+    weights = tmp_path / "realplksr.safetensors"
+    weights.touch()
+    monkeypatch.setattr(realplksr_secondary_restorer, "realplksr_weights_path", lambda: weights)
     assert available_player_secondary_restorations() == (
         "none",
         "rtx-super-res",
-        "unet-4x",
+        "realplksr",
     )
 
     monkeypatch.setattr(accelerator, "vendor_for_device", lambda: accelerator.AcceleratorVendor.AMD)
-    assert available_player_secondary_restorations() == ("none", "unet-4x")
+    assert available_player_secondary_restorations() == ("none", "realplksr")
 
     monkeypatch.setattr(accelerator, "vendor_for_device", lambda: accelerator.AcceleratorVendor.CPU)
     assert available_player_secondary_restorations() == ("none",)

@@ -27,7 +27,7 @@ LTX_TRACED_MODULES = ("jasna.ltx.transformer", "jasna.ltx.kernels",
                       "jasna.models.ltx_vae.transformer",
                       "jasna.models.ltx_vae.video_encoder", "jasna.models.ltx_vae.conv_triton",
                       "jasna.models.ltx_vae.ops",
-                      "jasna.models.unet4x")
+                      )
 
 
 def is_frozen() -> bool:
@@ -141,7 +141,7 @@ def match_bundled_distribution_names_like_pip() -> None:
 
 
 def name_a_nameless_user() -> None:
-    """Containers often run as a user ID with no account; Torch and Torch-TensorRT look its name up at import
+    """Containers often run as a user ID with no account; Torch looks its name up at import
     time and fail without one. Look the account up only when something asks, so processes that never
     need it load none of the system's account libraries."""
     if sys.platform == "win32":

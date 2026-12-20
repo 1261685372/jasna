@@ -26,7 +26,7 @@ def _wants_cli(argv: list[str]) -> bool:
     return len(argv) > 1
 
 
-_HELPER_LAUNCHES = ("--ltx-worker", "--tpm-activate", "--compile-engines", "--multiprocessing-fork")
+_HELPER_LAUNCHES = ("--ltx-worker", "--tpm-activate", "--multiprocessing-fork")
 
 if __name__ == "__main__" and not set(sys.argv[1:2]) & set(_HELPER_LAUNCHES):
     from jasna.gpu_choice import limit_cuda_at_launch
@@ -60,7 +60,7 @@ if __name__ == "__main__" and sys.platform in ("linux", "win32") and is_frozen()
 
 import multiprocessing
 
-# Wire CUDA/TensorRT/native-lib DLL search before any torch/native import. The Nuitka
+# Wire CUDA/native-lib DLL search before any torch/native import. The Nuitka
 # build has no PyInstaller runtime hook, so this is the only place it runs; without it
 # torch's CUDA init depends on ambient PATH and randomly fails the system check.
 from jasna.packaging.windows_dll_paths import configure_windows_dll_search_paths
@@ -84,11 +84,6 @@ if sys.argv[1:2] == ["--tpm-activate"]:
     from jasna.protection.offline import elevated_main
 
     raise SystemExit(elevated_main(sys.argv[2:]))
-
-if len(sys.argv) >= 3 and sys.argv[1] == "--compile-engines":
-    from jasna.engine_compiler import EngineCompilationRequest, compile_missing_engines
-    compile_missing_engines(EngineCompilationRequest.from_json(sys.argv[2]))
-    sys.exit(0)
 
 _JASNA_MAIN_PID = os.environ.get("JASNA_MAIN_PID")
 if _JASNA_MAIN_PID and str(os.getpid()) != _JASNA_MAIN_PID:

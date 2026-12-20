@@ -21,7 +21,7 @@ pytestmark = pytest.mark.usefixtures("nvidia_vendor")
 
 _SECONDARY_RESTORER_CLASSES = {
     "tvai": "jasna.restorer.tvai_secondary_restorer.TvaiSecondaryRestorer",
-    "unet-4x": "jasna.restorer.unet4x_secondary_restorer.Unet4xSecondaryRestorer",
+    "realplksr": "jasna.restorer.realplksr_secondary_restorer.RealplksrSecondaryRestorer",
     "rtx-super-res": "jasna.restorer.rtx_superres_secondary_restorer.RtxSuperresSecondaryRestorer",
 }
 
@@ -31,17 +31,12 @@ def _build_session(
     *,
     amd: bool = False,
 ):
-    """Mocks the configured secondary restorer only: the TensorRT ones import only on NVIDIA builds."""
-    compile_result = MagicMock(use_basicvsrpp_tensorrt=True)
+    """Builds a session whose BasicVSR++ pipeline and configured secondary restorer are mocked."""
     secondary_class = _SECONDARY_RESTORER_CLASSES.get(config.secondary_restoration)
     with (
         patch("jasna.accelerator.is_amd_device", return_value=amd),
         patch("jasna.accelerator.log_amd_backend"),
         patch("jasna.ltx.transformer.require_kernels"),
-        patch(
-            "jasna.engine_compiler.ensure_engines_compiled",
-            return_value=compile_result,
-        ) as compiled,
         patch("jasna.restorer.basicvsrpp_mosaic_restorer.BasicvsrppMosaicRestorer") as restorer_cls,
         patch("jasna.restorer.restoration_pipeline.RestorationPipeline") as pipeline_cls,
         patch(secondary_class) if secondary_class else nullcontext() as secondary_cls,
@@ -50,33 +45,14 @@ def _build_session(
             config,
             log_callback=None,
         )
-    return session, compiled, restorer_cls, pipeline_cls, secondary_cls
+    return session, restorer_cls, pipeline_cls, secondary_cls
 
 
 def test_session_without_secondary() -> None:
-    session, compiled, _, pipeline_cls, *_ = _build_session(session_config())
+    session, _, pipeline_cls, secondary_cls = _build_session(session_config())
 
     assert session.restoration_pipeline is pipeline_cls.return_value
-    request = compiled.call_args.args[0]
-    assert (request.basicvsrpp, request.detection, request.unet4x) == (True, True, False)
     assert pipeline_cls.call_args.kwargs["secondary_restorer"] is None
-
-
-@pytest.mark.parametrize("compile_basicvsrpp", [True, False])
-def test_the_basicvsrpp_engine_is_requested_unless_its_compile_is_turned_off(compile_basicvsrpp) -> None:
-    from jasna.session_factory import engine_requests
-
-    requests = engine_requests(session_config(compile_basicvsrpp=compile_basicvsrpp), frozenset({"basicvsrpp"}), None)
-
-    assert any(request.basicvsrpp for request in requests) is compile_basicvsrpp
-
-
-def test_an_ltx_job_routing_small_mosaics_never_requests_the_basicvsrpp_engine() -> None:
-    from jasna.session_factory import engine_requests
-
-    config = session_config(restoration_model_name="ltx", ltx_auto_split_percent=9.0, compile_basicvsrpp=True)
-
-    assert not any(request.basicvsrpp for request in engine_requests(config, frozenset({"ltx"}), None))
 
 
 class _UnchangedCrops:
@@ -97,10 +73,7 @@ def test_each_denoise_option_smooths_the_restored_crops_more_than_the_one_before
     crops = torch.randint(120, 137, (1, 3, 32, 32), dtype=torch.uint8, generator=torch.Generator().manual_seed(0))
     restored = {}
     for option in ("none", "low", "medium", "high"):
-        with (
-            patch("jasna.engine_compiler.ensure_engines_compiled"),
-            patch("jasna.restorer.basicvsrpp_mosaic_restorer.BasicvsrppMosaicRestorer", _UnchangedCrops),
-        ):
+        with patch("jasna.restorer.basicvsrpp_mosaic_restorer.BasicvsrppMosaicRestorer", _UnchangedCrops):
             session = build_restoration_session(session_config(denoise_strength=option), log_callback=None)
         restored[option] = session.restoration_pipeline.restore_crops(crops)
 
@@ -110,7 +83,7 @@ def test_each_denoise_option_smooths_the_restored_crops_more_than_the_one_before
 
 
 def test_session_selects_tvai_secondary() -> None:
-    session, _, _, pipeline_cls, tvai_cls = _build_session(
+    session, _, pipeline_cls, tvai_cls = _build_session(
         session_config(secondary_restoration="tvai", tvai_scale=2, tvai_workers=1, tvai_denoise=True)
     )
 
@@ -119,19 +92,17 @@ def test_session_selects_tvai_secondary() -> None:
 
 
 @pytest.mark.parametrize("amd", [False, True])
-def test_session_selects_unet_secondary(amd) -> None:
-    session, compiled, _, pipeline_cls, unet_cls = _build_session(
-        session_config(secondary_restoration="unet-4x"), amd=amd,
+def test_session_selects_realplksr_secondary(amd) -> None:
+    session, _, pipeline_cls, realplksr_cls = _build_session(
+        session_config(secondary_restoration="realplksr"), amd=amd,
     )
 
-    assert pipeline_cls.call_args.kwargs["secondary_restorer"] is unet_cls.return_value
-    assert compiled.call_args.args[0].unet4x is True
-    assert unet_cls.call_args.kwargs["fp16"] is True
+    assert pipeline_cls.call_args.kwargs["secondary_restorer"] is realplksr_cls.return_value
+    assert realplksr_cls.call_args.kwargs["fp16"] is True
 
 
 def test_session_selects_rtx_secondary_with_its_levels() -> None:
-    pytest.importorskip("tensorrt")
-    session, _, _, pipeline_cls, rtx_cls = _build_session(
+    session, _, pipeline_cls, rtx_cls = _build_session(
         session_config(secondary_restoration="rtx-super-res", rtx_denoise="none", rtx_deblur="low")
     )
 
@@ -166,8 +137,8 @@ def test_ltx_runs_rtx_super_res_without_auto_split() -> None:
     [
         ("amd", "tvai", "Secondary restoration 'tvai' is not available in the AMD build yet"),
         ("amd", "rtx-super-res", "Secondary restoration 'rtx-super-res' is not available in the AMD build yet"),
-        ("cpu", "unet-4x", "Secondary restoration 'unet-4x' needs a GPU"),
-        ("amd", "unet-4x", None),
+        ("cpu", "realplksr", "Secondary restoration 'realplksr' needs a GPU"),
+        ("amd", "realplksr", None),
         ("nvidia", "tvai", None),
     ],
 )
@@ -277,7 +248,6 @@ def test_session_reuses_its_detector_until_detection_settings_change() -> None:
     session = RestorationSession(device=MagicMock(), restoration_pipeline=MagicMock(), log_callback=None)
 
     with (
-        patch("jasna.engine_compiler.ensure_engines_compiled"),
         patch("jasna.mosaic.detection_registry.build_detection_model") as build,
     ):
         build.side_effect = lambda *args, **kwargs: MagicMock()
@@ -304,7 +274,6 @@ def test_build_pipeline_loads_a_segment_model_the_session_lacks() -> None:
     with (
         patch("jasna.accelerator.is_nvidia_device", return_value=True),
         patch("jasna.ltx.transformer.require_kernels"),
-        patch("jasna.engine_compiler.ensure_engines_compiled"),
         patch("jasna.ltx.model_files.LtxModelFiles.from_dir") as from_dir,
         patch("jasna.pipeline.Pipeline"),
     ):
@@ -321,10 +290,9 @@ def test_a_session_without_a_restoration_model_loads_no_model() -> None:
     config = session_config(restoration_model_name="none", restoration_model_path=None, frame_generation="2x")
 
     with patch("jasna.accelerator.supports_frame_generation", return_value=True):
-        session, compiled, *_ = _build_session(config)
+        session, *_ = _build_session(config)
 
     assert (session.restoration_pipeline, session.ltx_files, session.detection_model_for(config)) == (None, None, None)
-    assert not compiled.called
 
 
 @pytest.mark.parametrize(
@@ -500,5 +468,5 @@ def test_spark_offers_gpu_models_without_nvidia_vfx(monkeypatch) -> None:
     monkeypatch.setattr("platform.machine", lambda: "aarch64")
     monkeypatch.setattr("torch.cuda.get_device_capability", lambda device: (12, 1))
     assert not supports_frame_generation("cuda:0")
-    assert secondary_restorations_for(AcceleratorVendor.NVIDIA) == ("none", "unet-4x", "tvai")
+    assert secondary_restorations_for(AcceleratorVendor.NVIDIA) == ("none", "realplksr", "tvai")
     assert upscale_models_for(AcceleratorVendor.NVIDIA, "linux") == ("none", "span", "realplksr")

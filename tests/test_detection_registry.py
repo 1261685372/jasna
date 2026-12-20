@@ -104,7 +104,7 @@ def test_unknown_name_error_lists_only_models_jasna_knows() -> None:
 
 
 def test_dynamic_rfdetr_weights_path() -> None:
-    assert detection_model_weights_path("rfdetr-v99") == Path("model_weights/rfdetr-v99.onnx")
+    assert detection_model_weights_path("rfdetr-v99") == Path("model_weights/rfdetr-v99.pt")
 
 
 def test_discover_nonexistent_dir(tmp_path: Path) -> None:
@@ -112,29 +112,26 @@ def test_discover_nonexistent_dir(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("files", "amd", "expected"),
+    ("files", "expected"),
     [
-        ((), False, []),
-        (("rfdetr-v5.onnx", "rfdetr-v3.onnx"), False, ["rfdetr-v5", "rfdetr-v3"]),
-        (("rfdetr-v99.onnx", "rfdetr-v5.onnx"), False, ["rfdetr-v99", "rfdetr-v5"]),
-        (("lada_mosaic_detection_model_v4_fast.pt",), False, ["lada-yolo-v4"]),
-        (("lada_vr_mosaic_detection_model_v2_accurate.pt",), False, ["zelefans-vr-yolo-v2"]),
+        ((), []),
+        (("rfdetr-v5.pt", "rfdetr-v3.pt"), ["rfdetr-v5", "rfdetr-v3"]),
+        (("rfdetr-v99.pt", "rfdetr-v5.pt"), ["rfdetr-v99", "rfdetr-v5"]),
+        (("lada_mosaic_detection_model_v4_fast.pt",), ["lada-yolo-v4"]),
+        (("lada_vr_mosaic_detection_model_v2_accurate.pt",), ["zelefans-vr-yolo-v2"]),
         (
-            ("rfdetr-v5.onnx", "rfdetr-v3.onnx", "lada_mosaic_detection_model_v2.pt", "lada_mosaic_detection_model_v4_fast.pt"),
-            False,
+            ("rfdetr-v5.pt", "rfdetr-v3.pt", "lada_mosaic_detection_model_v2.pt", "lada_mosaic_detection_model_v4_fast.pt"),
             ["rfdetr-v5", "rfdetr-v3", "lada-yolo-v4", "lada-yolo-v2"],
         ),
-        (("rfdetr-v5.onnx", "some_random_model.onnx", "random.pt"), False, ["rfdetr-v5"]),
-        (("rfdetr-v6.pt", "rfdetr-v6-large.onnx"), True, ["rfdetr-v6"]),
-        (("rfdetr-v6.pt", "rfdetr-v6-large.onnx"), False, ["rfdetr-v6-large"]),
+        (("rfdetr-v5.pt", "some_random_model.pt", "random.pt"), ["rfdetr-v5"]),
+        (("rfdetr-v6.onnx",), []),
     ],
     ids=[
         "empty", "rfdetr", "unknown-rfdetr-version", "yolo", "bundled-vr", "mixed", "ignores-other-files",
-        "amd-torch-weights", "nvidia-onnx-weights",
+        "ignores-onnx-weights",
     ],
 )
-def test_discover_lists_the_models_whose_weights_are_present(monkeypatch, tmp_path, files, amd, expected) -> None:
-    monkeypatch.setattr(registry, "is_amd_device", lambda _device=None: amd)
+def test_discover_lists_the_models_whose_weights_are_present(tmp_path, files, expected) -> None:
     for name in files:
         (tmp_path / name).touch()
 
@@ -166,20 +163,15 @@ def test_build_detection_model_unknown_raises() -> None:
         )
 
 
-def test_rfdetr_weights_suffix_is_vendor_specific(monkeypatch) -> None:
-    monkeypatch.setattr(registry, "is_amd_device", lambda: True)
+def test_rfdetr_weights_use_one_pt_suffix_on_every_vendor() -> None:
     assert registry.rfdetr_weights_suffix() == ".pt"
     assert registry.detection_model_spec("rfdetr-v6").filename == "rfdetr-v6.pt"
-
-    monkeypatch.setattr(registry, "is_amd_device", lambda: False)
-    assert registry.rfdetr_weights_suffix() == ".onnx"
-    assert registry.detection_model_spec("rfdetr-v6").filename == "rfdetr-v6.onnx"
 
 
 def test_resolve_detection_model_uses_explicit_path_and_recommended_threshold(tmp_path) -> None:
     from jasna.mosaic.detection_registry import resolve_detection_model
 
-    weights = tmp_path / "custom.onnx"
+    weights = tmp_path / "custom.pt"
     weights.write_bytes(b"x")
 
     name, path, threshold = resolve_detection_model("RFDETR-V6", str(weights), None)
@@ -196,7 +188,7 @@ def test_resolve_detection_model_rejects_a_missing_explicit_path(tmp_path) -> No
     from jasna.mosaic.detection_registry import resolve_detection_model
 
     with pytest.raises(FileNotFoundError):
-        resolve_detection_model("rfdetr-v6", str(tmp_path / "missing.onnx"), None)
+        resolve_detection_model("rfdetr-v6", str(tmp_path / "missing.pt"), None)
 
 
 @pytest.mark.parametrize(("amd", "expected"), [(True, 8), (False, 4)])

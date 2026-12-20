@@ -20,14 +20,14 @@ from jasna.session_factory import secondary_restorations_for
 
 def available_player_secondary_restorations() -> tuple[str, ...]:
     from jasna.accelerator import vendor_for_device
-    from jasna.engine_paths import UNET4X_ONNX_ENC_PATH, UNET4X_ONNX_PATH
+    from jasna.restorer.realplksr_secondary_restorer import realplksr_weights_path
 
     supported = secondary_restorations_for(vendor_for_device())
-    unet4x_available = UNET4X_ONNX_PATH.exists() or UNET4X_ONNX_ENC_PATH.exists()
+    realplksr_available = realplksr_weights_path().exists()
     return tuple(
         value
-        for value in ("none", "rtx-super-res", "unet-4x")
-        if value in supported and (value != "unet-4x" or unet4x_available)
+        for value in ("none", "rtx-super-res", "realplksr")
+        if value in supported and (value != "realplksr" or realplksr_available)
     )
 
 
@@ -66,7 +66,7 @@ class PlayerSettingsCard(ctk.CTkFrame):
                 value: {
                     "none": t("secondary_none"),
                     "rtx-super-res": t("secondary_rtx_super_res"),
-                    "unet-4x": t("secondary_unet_4x"),
+                    "realplksr": t("secondary_realplksr"),
                 }[value]
                 for value in available_player_secondary_restorations()
             },

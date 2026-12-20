@@ -66,13 +66,13 @@ class SecondarySection:
         engines_frame.pack(fill="x", pady=(0, Sizing.PADDING_SMALL))
         add_info_icon(engines_frame, get_tooltip("secondary_restoration")).pack(side="right")
 
-        from jasna.engine_paths import UNET4X_ONNX_ENC_PATH, UNET4X_ONNX_PATH
+        from jasna.restorer.realplksr_secondary_restorer import realplksr_weights_path
 
-        self._unet4x_available = UNET4X_ONNX_PATH.exists() or UNET4X_ONNX_ENC_PATH.exists()
+        self._realplksr_available = realplksr_weights_path().exists()
         self._engine_radios = {}
         for value, label, tooltip_key in (
             ("none", t("secondary_none"), None),
-            ("unet-4x", f"{t('secondary_unet_4x')} ({t('secondary_unet_4x_hint')})", "secondary_unet_4x"),
+            ("realplksr", f"{t('secondary_realplksr')} ({t('secondary_realplksr_hint')})", "secondary_realplksr"),
             ("tvai", f"{t('secondary_tvai')} ({t('secondary_tvai_hint')})", "secondary_tvai"),
             ("rtx-super-res", f"{t('secondary_rtx_super_res')} ({t('secondary_rtx_hint')})", "secondary_rtx"),
         ):
@@ -201,7 +201,7 @@ class SecondarySection:
     def _available(self, engine: str) -> bool:
         if engine not in secondary_restorations_for(self._vendor):
             return False
-        if engine == "unet-4x" and not self._unet4x_available:
+        if engine == "realplksr" and not self._realplksr_available:
             return False
         return not self._ltx_only or engine in LTX_SECONDARY_RESTORATIONS
 

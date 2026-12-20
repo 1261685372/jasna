@@ -121,11 +121,8 @@ def _fail_restoring(_pipeline) -> None:
 def test_the_row_and_the_saved_queue_keep_the_ranges_a_scan_found_for_a_retry(
     jasna_app, scanning_session, fake_job_pipelines, tmp_path, monkeypatch
 ):
-    from jasna.gui import engine_preflight
-    from jasna.gui.engine_preflight import EnginePreflightResult
     from jasna.gui.saved_queue import load_queue
 
-    monkeypatch.setattr(engine_preflight, "run_engine_preflight", lambda _settings, _jobs: EnginePreflightResult(requirements=()))
     fake_job_pipelines.restore = _fail_restoring  # a failed job stays in the saved queue to be retried
     jasna_app._settings_panel._apply(SETTINGS)
     path = write_scene_source(tmp_path / "clip.mp4", [("black", 2), ("white", 2), ("black", 2)])

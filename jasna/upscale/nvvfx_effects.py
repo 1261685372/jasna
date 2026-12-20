@@ -1,15 +1,15 @@
 # SPDX-FileCopyrightText: Kruk2 and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""NVIDIA RTX Video Effects (nvvfx): importing it after the pip TensorRT runtime, and its video
-super resolution effects."""
+"""NVIDIA RTX Video Effects (nvvfx): its video super resolution effects.
+
+nvvfx (NVIDIA Maxine) ships its own TensorRT runtime (``libnvinfer``) and loads it with
+``RTLD_GLOBAL``. Jasna has no other code that binds those symbols, so the module
+imports directly.
+"""
 
 from __future__ import annotations
 
-import ctypes
-import functools
-import os
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from types import ModuleType
@@ -21,33 +21,8 @@ from jasna.session_config import RtxLevelName, RtxQualityName
 from jasna.upscale import Size
 
 
-@functools.cache
-def _preload_tensorrt_runtime() -> None:
-    """Pin the pip ``tensorrt`` runtime before nvvfx loads its bundled copy.
-
-    nvvfx (NVIDIA Maxine) ships its own TensorRT and loads ``libnvinfer.so.10``
-    with ``RTLD_GLOBAL``. Our BasicVSR++ engines are serialized against the pip
-    ``tensorrt`` (a different version), and TRT engines are version-locked. If
-    nvvfx loads first, its TensorRT symbols win global symbol resolution,
-    torch_tensorrt binds to them, and BasicVSR++ engine deserialization fails
-    with a serialization-version mismatch. Loading the pip libs into the global
-    scope first makes torch_tensorrt bind to the matching runtime; nvvfx then
-    happily reuses it.
-    """
-    import tensorrt_libs
-
-    libs_dir = os.path.dirname(tensorrt_libs.__file__)
-    if sys.platform == "win32":
-        for name in ("nvinfer_10.dll", "nvinfer_plugin_10.dll"):
-            ctypes.WinDLL(os.path.join(libs_dir, name))
-    else:
-        for name in ("libnvinfer.so.10", "libnvinfer_plugin.so.10"):
-            ctypes.CDLL(os.path.join(libs_dir, name), mode=ctypes.RTLD_GLOBAL)
-
-
 def import_nvvfx() -> ModuleType:
-    """``nvvfx``, imported only once the pip TensorRT runtime holds the global symbol scope."""
-    _preload_tensorrt_runtime()
+    """``nvvfx``: it ships its own TensorRT runtime and loads it into the global symbol scope."""
     import nvvfx
 
     return nvvfx

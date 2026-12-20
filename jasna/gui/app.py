@@ -733,22 +733,6 @@ class JasnaApp(ctk.CTk, TkinterDnD.DnDWrapper):
                 self._resolve_start_block(blocked, run_settings)
                 return
 
-        try:
-            from jasna.gui.engine_preflight import first_run_warning, run_engine_preflight
-
-            missing = list(dict.fromkeys(
-                requirement.key for _preset, run_settings, run_jobs in runs
-                for requirement in run_engine_preflight(run_settings, run_jobs).missing
-            ))
-            if missing:
-                from tkinter import messagebox
-
-                msg = first_run_warning(missing)
-                messagebox.showinfo(t("engine_first_run_title"), msg)
-                self._log_panel.warning(msg)
-        except Exception as e:
-            self._log_panel.warning(f"Engine preflight warning failed: {e}")
-
         trial = any(
             run_settings.ltx_trial and any_job_uses_ltx(run_jobs, run_settings) for _preset, run_settings, run_jobs in runs
         )

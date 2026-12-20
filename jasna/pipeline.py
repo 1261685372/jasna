@@ -49,7 +49,6 @@ from jasna.segments import SegmentRange, job_models, job_restoration, resolve_re
 from jasna.session_config import RestorationModelName, SessionConfig
 from jasna.session_factory import (
     build_frame_upscaler,
-    ensure_frame_upscale_engines,
     frame_upscale_size,
     job_memory_plan,
     nothing_to_upscale,
@@ -286,7 +285,6 @@ class Pipeline:
             "Upscaling %dx%d to %dx%d with %s",
             *source_size, *upscale_size, self.config.upscale_model,
         )
-        ensure_frame_upscale_engines(self.config, source_size, upscale_size, log_callback=log.info)
 
     def _log_memory_at_end(self) -> None:
         """Diagnostics only: a failed reading is logged and never decides the job's outcome."""
@@ -335,7 +333,6 @@ class Pipeline:
             vr=self.vr_resolution,
             ltx_weights=self.ltx_files.transformer_name if "ltx" in models else None,
             ltx_large_canvas=ltx_large_canvas,
-            basicvsrpp_tensorrt=self.restoration_pipeline.basicvsrpp_tensorrt if "basicvsrpp" in models else None,
             frame_rate=frame_rate,
             deinterlace=self.config.deinterlace_for(metadata),
         )
@@ -420,8 +417,8 @@ class Pipeline:
 
     def _video_encoder_plan_bytes(self, metadata) -> int | None:
         """The output encoder's VRAM as the memory plan counts it: NVENC's formula at the output size; None
-        for AMF, which is not measured, and for a segment job, whose fragment encoder is resolved only when
-        it renders; none for the CPU encoder or a video written to stdout."""
+        for AMF and Quick Sync, which are not measured, and for a segment job, whose fragment encoder is
+        resolved only when it renders; none for the CPU encoder or a video written to stdout."""
         if self._encoder_vendor is AcceleratorVendor.CPU or self._video_pipe is not None:
             return 0
         if self._encoder_vendor is not AcceleratorVendor.NVIDIA or self.segments:
@@ -563,6 +560,12 @@ class Pipeline:
             if vendor is AcceleratorVendor.CPU:
                 log.warning(
                     "%s: the CPU encoder cannot cut ranges out of the video; re-encoding all of it",
+                    self.input_video,
+                )
+            elif vendor is AcceleratorVendor.INTEL:
+                log.warning(
+                    "%s: the Quick Sync H.264 encoder cannot match the source's B-frames; "
+                    "re-encoding all of it",
                     self.input_video,
                 )
             else:

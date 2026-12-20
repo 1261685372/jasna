@@ -23,9 +23,14 @@ TRITON_LAUNCH_TABLES = {
 }
 
 
-@pytest.mark.usefixtures("nvidia_vendor")
-def test_nvidia_always_runs_the_kernels():
-    assert has_precompiled_kernels(torch.device("cuda:0"))
+@pytest.mark.parametrize(
+    ("capability", "runs_kernels"), [((7, 0), False), ((7, 5), True), ((8, 0), True), ((12, 1), True)],
+    ids=["sm_70", "sm_75", "sm_80", "sm_121"],
+)
+def test_nvidia_runs_the_kernels_from_compute_7_5_on(monkeypatch, nvidia_vendor, capability, runs_kernels):
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None: capability)
+
+    assert has_precompiled_kernels(torch.device("cuda:0")) is runs_kernels
     assert not has_precompiled_kernels(torch.device("cpu"))
 
 

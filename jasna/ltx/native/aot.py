@@ -25,7 +25,6 @@ from pathlib import Path
 
 import triton
 from triton.backends.compiler import GPUTarget
-from triton.backends.nvidia.driver import expand_signature
 
 from jasna.ltx import kernel_policy as policy
 from jasna.ltx import kernels
@@ -168,6 +167,8 @@ def _source_digest(architecture: tuple[int, int] | str, chosen: list[Variant]) -
 def _compile(variant: Variant, architecture: tuple[int, int] | str, directory: Path) -> dict:
     if is_amd(architecture):
         return _compile_amd(variant, architecture, directory)
+    # Imported lazily: not every Triton release exposes this expander at module level.
+    from triton.backends.nvidia.driver import expand_signature
     names = variant.kernel.arg_names
     constexprs = dict(variant.constexprs)
     runtime = [name for name in names if name not in constexprs]

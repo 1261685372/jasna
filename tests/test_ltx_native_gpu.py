@@ -20,10 +20,6 @@ from jasna.ltx import transformer as T
 from jasna.ltx.kernel_policy import supports
 from jasna.ltx.model_files import PlaceholderHandle, PlaceholderTensors
 
-pytestmark = pytest.mark.skipif(
-    not torch.cuda.is_available() or not supports(torch.device("cuda")),
-    reason="needs a GPU the LTX kernels support",
-)
 AMD = torch.version.hip is not None
 needs_nvfp4 = pytest.mark.skipif(
     not torch.cuda.is_available() or AMD or torch.cuda.get_device_capability() not in native.FP4_ARCHS,
@@ -33,6 +29,24 @@ QUANTIZATIONS = ["int8", pytest.param("nvfp4", marks=needs_nvfp4)]
 # fp32 attention (NVIDIA GPUs without fast fp16); AMD prompt keys/values are always bf16
 FP32_ATTENTION = pytest.param(True, marks=pytest.mark.skipif(AMD, reason="AMD attention runs in INT8"))
 DEVICE = torch.device("cuda")
+# The tests verify a built native block, so they need the toolchain that builds it (or a shipped
+# prebuilt one); skip with the module's own reason when this machine cannot build one.
+_native_specs = {
+    name.split(".", 2)[2]: spec
+    for name, spec in PlaceholderHandle(PlaceholderTensors("int8", "distilled")).tensor_specs().items()
+    if name.startswith("blocks.0.")
+}
+_native_unavailable = native.unavailable_reason(DEVICE, _native_specs)
+
+pytestmark = [
+    pytest.mark.skipif(
+        not torch.cuda.is_available() or not supports(torch.device("cuda")),
+        reason="needs a GPU the LTX kernels support",
+    ),
+    pytest.mark.skipif(
+        _native_unavailable is not None, reason=f"native LTX block unavailable: {_native_unavailable}"
+    ),
+]
 # canvas 512 and 768: 16 latent frames of 16x16 / 24x24 tokens, target and reference halves
 CANVAS_SIDES = {8192: 16, 18432: 24}
 # Relative error bounds against the eager block_forward on (block output, block update), set a

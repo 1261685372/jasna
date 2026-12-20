@@ -3,43 +3,27 @@
 
 from __future__ import annotations
 
-import gc
 import logging
-import os
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torchvision
 
-from jasna.accelerator import cuda_arch_name
 from jasna.engine_paths import (
     BASICVSRPP_DIRECTIONS as DIRECTIONS,
     BASICVSRPP_PREPROCESS_BATCH as PREPROCESS_BATCH,
-    BASICVSRPP_UPSAMPLE_BATCH as UPSAMPLE_BATCH,
-    all_basicvsrpp_sub_engines_exist,
-    basicvsrpp_sub_engine_dir,
-    basicvsrpp_sub_engine_exists,
-    basicvsrpp_tensorrt_on_device,
-    get_basicvsrpp_sub_engine_paths,
 )
 from jasna.restorer.basicvsrpp_fused_body import FusedPropagateBody, has_fused_body_kernels
 from jasna.tensor_utils import pad_batch_with_last
-from jasna.trt.torch_tensorrt_export import (
-    compile_and_save_torchtrt_dynamo,
-    get_workspace_size_bytes,
-    load_torchtrt_export,
-)
 
 logger = logging.getLogger(__name__)
 
 FEATURE_SIZE = 64
 INPUT_SIZE = 256
 EAGER_UPSAMPLE_BATCH = 8
-# The preprocess engine's smallest batch: SPyNet needs frame pairs, and shorter clips are padded.
+# The preprocess stage's smallest batch: SPyNet needs frame pairs, and shorter clips are padded.
 PREPROCESS_MIN_BATCH = 3
-
-_CUDAGRAPHS_ENV = "JASNA_TRT_CUDAGRAPHS"
 
 
 def padded_batch_size(frames: int, max_batch: int) -> int:
@@ -53,56 +37,6 @@ def padded_batch_size(frames: int, max_batch: int) -> int:
 
 def preprocess_batch_size(frames: int) -> int:
     return padded_batch_size(max(frames, PREPROCESS_MIN_BATCH), PREPROCESS_BATCH)
-
-
-def _loop_body_cudagraphs_enabled() -> bool:
-    return os.environ.get(_CUDAGRAPHS_ENV, "1") != "0"
-
-
-def _set_trt_cudagraphs_mode(enabled: bool) -> None:
-    import torch_tensorrt  # type: ignore[import-not-found]
-
-    torch_tensorrt.runtime.set_cudagraphs_mode(enabled)
-
-
-def _loop_body_example_inputs(
-    direction_index: int, mid_channels: int, dtype: torch.dtype, device: torch.device
-) -> list[torch.Tensor]:
-    """Random inputs shaped like one propagation step of the ``direction_index``-th direction."""
-    fs = FEATURE_SIZE
-    feature = (1, mid_channels, fs, fs)
-    grid = (1, fs, fs, 2)
-    flow = (1, 2, fs, fs)
-    backbone_prefix = (1, (1 + direction_index) * mid_channels, fs, fs)
-    shapes = (feature, grid, feature, grid, feature, flow, flow, backbone_prefix)
-    return [torch.randn(*shape, dtype=dtype, device=device) for shape in shapes]
-
-
-def _warmup_capture_loop_body_graphs(
-    loop_body_engines: dict[str, nn.Module],
-    mid_channels: int,
-    device: torch.device,
-    dtype: torch.dtype,
-) -> None:
-    """Capture CUDA graphs for the static-shape loop_body engines.
-
-    Must run before the pipeline worker threads start issuing CUDA work:
-    graph capture poisons concurrent CUDA calls from other threads, while
-    graph replay is thread-safe. loop_body shapes are static, so no
-    re-capture can happen mid-run.
-    """
-    _set_trt_cudagraphs_mode(True)
-    try:
-        with torch.inference_mode():
-            for i, direction in enumerate(DIRECTIONS):
-                inputs = _loop_body_example_inputs(i, mid_channels, dtype, device)
-                engine = loop_body_engines[direction]
-                engine(*inputs)
-                engine(*inputs)
-        if device.type == "cuda":
-            torch.cuda.synchronize(device)
-    finally:
-        _set_trt_cudagraphs_mode(False)
 
 
 class _PropagateBodyWrapper(nn.Module):
@@ -185,9 +119,9 @@ class _SPyNetWrapper(nn.Module):
     """Flattened SPyNet that explicitly unrolls the 6-level pyramid.
 
     The original SPyNet uses Python lists and a for-loop to build the image
-    pyramid and process each level. torch_tensorrt can't compile that as a
-    single graph – it splits into multiple sub-graphs whose dynamic shapes
-    break ``torch.export.export`` at save time.
+    pyramid and process each level. Graph compilers and exporters can't take
+    that as a single graph – it splits into multiple sub-graphs whose dynamic
+    shapes break ``torch.export.export`` at save time.
 
     This wrapper hard-codes the 6 levels so the entire forward is a single
     traceable graph.  Valid only for inputs whose spatial size is already a
@@ -278,155 +212,6 @@ class _PreprocessWrapper(nn.Module):
         return feats, flows_fwd, flows_bwd
 
 
-def compile_basicvsrpp_sub_engines(
-    generator: nn.Module,
-    device: torch.device,
-    fp16: bool,
-    model_weights_path: str,
-) -> dict[str, str]:
-    import torch_tensorrt  # type: ignore[import-not-found]
-
-    dtype = torch.float16 if fp16 else torch.float32
-    os.makedirs(basicvsrpp_sub_engine_dir(model_weights_path), exist_ok=True)
-    engine_paths = get_basicvsrpp_sub_engine_paths(model_weights_path, fp16, cuda_arch_name(device))
-    workspace_size = get_workspace_size_bytes()
-
-    mid = generator.mid_channels
-
-    paths: dict[str, str] = {}
-
-    # ── loop_body engines (fused deform_align + backbone, static batch=1) ──
-    for i, direction in enumerate(DIRECTIONS):
-        path = engine_paths[f"loop_body_{direction}"]
-        paths[f"loop_body_{direction}"] = path
-        if basicvsrpp_sub_engine_exists(path):
-            logger.info("Sub-engine already exists: %s", path)
-            continue
-
-        wrapper = _PropagateBodyWrapper(
-            generator.deform_align[direction],
-            generator.backbone[direction],
-        ).to(device=device, dtype=dtype).eval()
-        inputs = _loop_body_example_inputs(i, mid, dtype, device)
-        compile_and_save_torchtrt_dynamo(
-            module=wrapper,
-            inputs=inputs,
-            output_path=path,
-            dtype=dtype,
-            workspace_size_bytes=workspace_size,
-            message=f"Compiling sub-engine {i + 1}/6: loop_body [{direction}]",
-        )
-        del wrapper, inputs
-
-    # ── preprocess engine (feat_extract + downsample + bidirectional SPyNet, dynamic batch) ──
-    path = engine_paths["preprocess"]
-    paths["preprocess"] = path
-    if basicvsrpp_sub_engine_exists(path):
-        logger.info("Sub-engine already exists: %s", path)
-    else:
-        wrapper = _PreprocessWrapper(
-            generator.feat_extract, generator.spynet,
-        ).to(device=device, dtype=dtype).eval()
-        dyn_input = torch_tensorrt.Input(
-            min_shape=[PREPROCESS_MIN_BATCH, 3, INPUT_SIZE, INPUT_SIZE],
-            opt_shape=[PREPROCESS_BATCH, 3, INPUT_SIZE, INPUT_SIZE],
-            max_shape=[PREPROCESS_BATCH, 3, INPUT_SIZE, INPUT_SIZE],
-            dtype=dtype,
-        )
-        compile_and_save_torchtrt_dynamo(
-            module=wrapper,
-            inputs=[dyn_input],
-            output_path=path,
-            dtype=dtype,
-            workspace_size_bytes=workspace_size,
-            message=f"Compiling sub-engine 5/6: preprocess (batch=3..{PREPROCESS_BATCH})",
-            device=device,
-        )
-        del wrapper
-
-    # ── upsample engine (per-frame stage, run in UPSAMPLE_BATCH-sized batches) ──
-    path = engine_paths["upsample"]
-    paths["upsample"] = path
-    if basicvsrpp_sub_engine_exists(path):
-        logger.info("Sub-engine already exists: %s", path)
-    else:
-        in_ch = 5 * mid
-        wrapper = _UpsampleWrapper(
-            generator.reconstruction,
-            generator.upsample1,
-            generator.upsample2,
-            generator.conv_hr,
-            generator.conv_last,
-        ).to(device=device, dtype=dtype).eval()
-        dyn_input = torch_tensorrt.Input(
-            min_shape=[1, in_ch, FEATURE_SIZE, FEATURE_SIZE],
-            opt_shape=[UPSAMPLE_BATCH, in_ch, FEATURE_SIZE, FEATURE_SIZE],
-            max_shape=[UPSAMPLE_BATCH, in_ch, FEATURE_SIZE, FEATURE_SIZE],
-            dtype=dtype,
-        )
-        compile_and_save_torchtrt_dynamo(
-            module=wrapper,
-            inputs=[dyn_input],
-            output_path=path,
-            dtype=dtype,
-            workspace_size_bytes=workspace_size,
-            message=f"Compiling sub-engine 6/6: upsample (batch=1..{UPSAMPLE_BATCH})",
-            device=device,
-        )
-        del wrapper
-
-    gc.collect()
-    if device.type == "cuda":
-        torch.cuda.empty_cache()
-    return paths
-
-
-def load_sub_engines(
-    model_weights_path: str,
-    device: torch.device,
-    fp16: bool,
-) -> tuple[dict[str, nn.Module], nn.Module, nn.Module] | None:
-    """Returns ``(loop_body_engines, preprocess, upsample)`` or *None*."""
-    gpu = cuda_arch_name(device)
-    if not all_basicvsrpp_sub_engines_exist(model_weights_path, fp16, gpu):
-        return None
-    paths = get_basicvsrpp_sub_engine_paths(model_weights_path, fp16, gpu)
-
-    loop_body_engines: dict[str, nn.Module] = {}
-    for d in DIRECTIONS:
-        loop_body_engines[d] = load_torchtrt_export(
-            checkpoint_path=paths[f"loop_body_{d}"], device=device,
-        )
-    preprocess_engine = load_torchtrt_export(
-        checkpoint_path=paths["preprocess"], device=device,
-    )
-    upsample_engine = load_torchtrt_export(
-        checkpoint_path=paths["upsample"], device=device,
-    )
-    return loop_body_engines, preprocess_engine, upsample_engine
-
-
-def _release_torchtrt_module(module: nn.Module) -> None:
-    for submod in module.modules():
-        has_engine = hasattr(submod, "engine") and submod.engine is not None
-        has_context = hasattr(submod, "context") and submod.context is not None
-        if has_engine or has_context:
-            submod.context = None
-            submod.engine = None
-            if hasattr(submod, "_input_buffers"):
-                submod._input_buffers.clear()
-            if hasattr(submod, "_output_buffers"):
-                submod._output_buffers.clear()
-            if hasattr(submod, "cudagraph"):
-                submod.cudagraph = None
-            if hasattr(submod, "_engine_stream"):
-                submod._engine_stream = None
-            if hasattr(submod, "_caller_stream"):
-                submod._caller_stream = None
-            if hasattr(submod, "serialized_engine"):
-                submod.serialized_engine = None
-
-
 class BasicVSRPlusPlusNetSplit(nn.Module):
     def __init__(
         self,
@@ -435,7 +220,6 @@ class BasicVSRPlusPlusNetSplit(nn.Module):
         preprocess_engine: nn.Module,
         upsample_engine: nn.Module,
         upsample_batch: int,
-        loop_body_cudagraphs: bool,
     ):
         super().__init__()
         self.mid_channels = generator.mid_channels
@@ -445,22 +229,8 @@ class BasicVSRPlusPlusNetSplit(nn.Module):
         self._preprocess_engine = preprocess_engine
         self._upsample_engine = upsample_engine
         self._upsample_batch = upsample_batch
-        self._loop_body_cudagraphs = loop_body_cudagraphs
 
     def close(self) -> None:
-        engines = []
-        if self._loop_body_engines is not None:
-            engines.extend(self._loop_body_engines.values())
-        if self._preprocess_engine is not None:
-            engines.append(self._preprocess_engine)
-        if self._upsample_engine is not None:
-            engines.append(self._upsample_engine)
-        for eng in engines:
-            if hasattr(eng, "close"):
-                eng.close()
-            else:
-                _release_torchtrt_module(eng)
-
         self._loop_body_engines = None
         self._preprocess_engine = None
         self._upsample_engine = None
@@ -570,16 +340,10 @@ class BasicVSRPlusPlusNetSplit(nn.Module):
         zero_feat = flows.new_zeros(n, mid, h, w)
         zero_flow = flows.new_zeros(n, 2, h, w)
 
-        if self._loop_body_cudagraphs:
-            _set_trt_cudagraphs_mode(True)
-        try:
-            feats = self._propagate_frames(
-                feats, flows, module_name, grid, frame_idx, flow_idx,
-                acc_flows, flows_grid, acc_grids, zero_feat, zero_flow,
-            )
-        finally:
-            if self._loop_body_cudagraphs:
-                _set_trt_cudagraphs_mode(False)
+        feats = self._propagate_frames(
+            feats, flows, module_name, grid, frame_idx, flow_idx,
+            acc_flows, flows_grid, acc_grids, zero_feat, zero_flow,
+        )
 
         if "backward" in module_name:
             feats[module_name] = feats[module_name][::-1]
@@ -732,27 +496,6 @@ class BasicVSRPlusPlusNetSplit(nn.Module):
         return self.upsample(lqs, feats)
 
 
-def create_split_forward(
-    generator: nn.Module,
-    model_weights_path: str,
-    device: torch.device,
-    fp16: bool,
-) -> BasicVSRPlusPlusNetSplit | None:
-    result = load_sub_engines(model_weights_path, device, fp16)
-    if result is None:
-        return None
-    loop_body_engines, preprocess_engine, upsample_engine = result
-    cudagraphs = _loop_body_cudagraphs_enabled()
-    if cudagraphs:
-        _warmup_capture_loop_body_graphs(
-            loop_body_engines, generator.mid_channels, device,
-            torch.float16 if fp16 else torch.float32,
-        )
-    return BasicVSRPlusPlusNetSplit(
-        generator, loop_body_engines, preprocess_engine, upsample_engine, UPSAMPLE_BATCH, cudagraphs,
-    )
-
-
 def _eager_propagate_body(deform_align: nn.Module, backbone: nn.Module) -> nn.Module:
     if has_fused_body_kernels(deform_align.weight):
         return FusedPropagateBody(deform_align, backbone)
@@ -770,23 +513,4 @@ def create_eager_split_forward(generator: nn.Module) -> BasicVSRPlusPlusNetSplit
         generator.reconstruction, generator.upsample1, generator.upsample2,
         generator.conv_hr, generator.conv_last,
     ).eval()
-    return BasicVSRPlusPlusNetSplit(generator, loop_bodies, preprocess, upsample, EAGER_UPSAMPLE_BATCH, False)
-
-
-def compile_basicvsrpp_engines(model_weights_path: str, device: torch.device, fp16: bool) -> bool:
-    """Compile the six BasicVSR++ TensorRT sub-engines if missing; True when they all exist."""
-    if not basicvsrpp_tensorrt_on_device(device, requested=True, fp16=fp16):
-        logger.info("Skipping TRT compilation: it needs an NVIDIA GPU with 4 GB of VRAM or more and FP16.")
-        return False
-    gpu = cuda_arch_name(device)
-    if all_basicvsrpp_sub_engines_exist(model_weights_path, fp16, gpu):
-        return True
-
-    from jasna.models.basicvsrpp.inference import load_model
-
-    generator = load_model(model_weights_path, device, fp16)
-    compile_basicvsrpp_sub_engines(generator=generator, device=device, fp16=fp16, model_weights_path=model_weights_path)
-    del generator
-    gc.collect()
-    torch.cuda.empty_cache()
-    return all_basicvsrpp_sub_engines_exist(model_weights_path, fp16, gpu)
+    return BasicVSRPlusPlusNetSplit(generator, loop_bodies, preprocess, upsample, EAGER_UPSAMPLE_BATCH)

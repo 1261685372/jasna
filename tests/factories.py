@@ -74,29 +74,6 @@ def _platform_without_busy_waits(monkeypatch, platform: str) -> None:
     monkeypatch.setattr(os_utils.time, "sleep", lambda seconds: None)
 
 
-def double_onnx(path: Path, shape: list) -> Path:
-    """An ONNX model computing ``y = x + x`` for an input of ``shape`` (strings are dynamic axes)."""
-    import onnx
-    from onnx import TensorProto, helper
-
-    graph = helper.make_graph(
-        [helper.make_node("Add", ["x", "x"], ["y"])], "double",
-        [helper.make_tensor_value_info("x", TensorProto.FLOAT, shape)],
-        [helper.make_tensor_value_info("y", TensorProto.FLOAT, shape)],
-    )
-    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)]), path)
-    return path
-
-
-class TemporalUpscaler(torch.nn.Module):
-    """Small recurrent network for exercising secondary restoration on the CPU."""
-
-    def forward(self, previous, current, high_previous):
-        low = (current + previous) / 2
-        high = torch.nn.functional.interpolate(low.permute(0, 3, 1, 2), scale_factor=4, mode="nearest")
-        return (high.permute(0, 2, 3, 1) + high_previous) / 2
-
-
 def session_config(**overrides) -> SessionConfig:
     base = dict(
         device="cuda:0",
@@ -170,14 +147,14 @@ GUI_WEIGHTS_DIR = Path("model_weights")
 
 def gui_session_config(settings) -> SessionConfig:
     """The session config the GUI builds from ``settings``, with every model under ``GUI_WEIGHTS_DIR``
-    and the detector's weights at ``GUI_WEIGHTS_DIR / "<name>.onnx"``."""
+    and the detector's weights at ``GUI_WEIGHTS_DIR / "<name>.pt"``."""
     from jasna.gui.video_session import video_session_config
 
     with (
         patch("jasna.engine_paths.model_weights_dir", return_value=GUI_WEIGHTS_DIR),
         patch(
             "jasna.mosaic.detection_registry.require_detection_model_weights",
-            side_effect=lambda name: GUI_WEIGHTS_DIR / f"{name}.onnx",
+            side_effect=lambda name: GUI_WEIGHTS_DIR / f"{name}.pt",
         ),
     ):
         return video_session_config(settings, codec="hevc", encoder_vendor="nvidia", encoder_settings={})
@@ -334,7 +311,6 @@ def cli_environment(pipeline=None, *, gpu_encoder_failure: str | None = None):
         patch("jasna.main.video_stdout"),
         patch("jasna.media.video_encoder.gpu_encoder_failure", return_value=gpu_encoder_failure),
         patch("jasna.accelerator.device_context", side_effect=lambda _device: nullcontext()),
-        patch("jasna.engine_compiler.ensure_engines_compiled", return_value=MagicMock(use_basicvsrpp_tensorrt=False)),
         patch("jasna.pipeline.Pipeline", pipeline_cls),
         patch("jasna.restorer.basicvsrpp_mosaic_restorer.BasicvsrppMosaicRestorer", MagicMock()),
     ):
@@ -508,7 +484,6 @@ def make_pipeline(
             secondary_restorer=None,
             secondary_num_workers=1,
             secondary_prefers_cpu_input=False,
-            basicvsrpp_tensorrt=False,
         )
     return Pipeline(
         config=session_config(**config_overrides),

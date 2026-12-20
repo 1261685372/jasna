@@ -31,15 +31,14 @@ def test_sanitize_windows_path_removes_cuda_toolkit_and_prepends_preferred() -> 
 
 
 def test_frozen_dll_directories_find_every_packaged_dll_folder(tmp_path) -> None:
-    for name in ("torch/lib", "tensorrt_libs", "nvvfx/libs", "numpy.libs", "torch_tensorrt/lib", "tools", "vlc",
-                 "triton/backends"):
+    for name in ("torch/lib", "nvvfx", "nvvfx/libs", "numpy.libs", "tools", "vlc", "triton/backends"):
         (tmp_path / name).mkdir(parents=True)
 
     dirs = frozen_dll_directories(tmp_path)
 
     assert dirs[0] == tmp_path
     assert {p.relative_to(tmp_path).as_posix() for p in dirs[1:]} == {
-        "numpy.libs", "torch/lib", "tensorrt_libs", "nvvfx", "nvvfx/libs", "torch_tensorrt/lib", "tools", "vlc",
+        "numpy.libs", "torch/lib", "nvvfx", "nvvfx/libs", "tools", "vlc",
     }
 
 

@@ -9,8 +9,8 @@ from pathlib import Path
 
 import torch
 
-from jasna.accelerator import is_amd_device, is_nvidia_device
-from jasna.engine_paths import get_onnx_tensorrt_engine_path, get_yolo_tensorrt_engine_path, model_weights_dir
+from jasna.accelerator import is_amd_device
+from jasna.engine_paths import model_weights_dir
 from jasna.session_config import DEFAULT_DETECTION_MODEL_NAME
 
 
@@ -65,7 +65,7 @@ def default_detection_batch_size(device: torch.device | str) -> int:
     """Frames per detector call (and decode batch) when the user sets none.
 
     AMD runs RF-DETR as a torch model, which is ~6 % faster end to end at 8;
-    NVIDIA's TensorRT engines are built for 4.
+    NVIDIA runs at 4.
     """
     return 8 if is_amd_device(device) else 4
 
@@ -87,10 +87,9 @@ _RFDETR_PATTERN = re.compile(r"^rfdetr-.+$")
 
 
 def rfdetr_weights_suffix() -> str:
-    """AMD runs RF-DETR from the trained torch checkpoint (``.pt``); NVIDIA
-    compiles the ONNX export to TensorRT (``.onnx``). Resolved from the active
-    accelerator vendor — release binaries are vendor-specific."""
-    return ".pt" if is_amd_device() else ".onnx"
+    """RF-DETR runs as a torch model from the trained checkpoint (``.pt``) on every
+    vendor, so the bundled weights use one suffix for all release binaries."""
+    return ".pt"
 
 
 def is_rfdetr_model(name: str) -> bool:
@@ -153,21 +152,6 @@ def rfdetr_model_config(name: str) -> RfDetrModelConfig:
     return RFDETR_MODEL_CONFIGS.get(coerce_detection_model_name(name), _RFDETR_FALLBACK_CONFIG)
 
 
-def detection_engine_path(name: str, weights_path: Path, batch_size: int, *, fp16: bool, gpu: str) -> Path:
-    """The TensorRT engine an NVIDIA run of detector ``name`` at ``batch_size`` loads on a ``gpu`` (``cuda_arch_name``)."""
-    name = coerce_detection_model_name(name)
-    if is_rfdetr_model(name):
-        config = rfdetr_model_config(name)
-        return get_onnx_tensorrt_engine_path(
-            weights_path,
-            gpu=gpu,
-            batch_size=config.engine_batch_size(batch_size),
-            fp16=fp16,
-            dynamic_batch=config.dynamic_batch,
-        )
-    return get_yolo_tensorrt_engine_path(weights_path, gpu=gpu, batch_size=batch_size, fp16=fp16)
-
-
 def recommended_score_threshold(name: str) -> float:
     coerced = coerce_detection_model_name(name)
     if is_rfdetr_model(coerced):
@@ -223,7 +207,6 @@ def build_detection_model(
             batch_size=config.engine_batch_size(batch_size),
             device=device,
             resolution=config.resolution,
-            dynamic_batch=config.dynamic_batch,
             score_threshold=float(score_threshold),
             fp16=bool(fp16),
             torch_variant=config.torch_variant,
@@ -237,37 +220,3 @@ def build_detection_model(
         score_threshold=float(score_threshold),
         fp16=bool(fp16),
     )
-
-
-def precompile_detection_engine(
-    detection_model_name: str,
-    detection_model_path: Path,
-    batch_size: int,
-    device: torch.device,
-    fp16: bool,
-) -> None:
-    if not is_nvidia_device(device):
-        return
-    det_name = coerce_detection_model_name(detection_model_name)
-    if is_rfdetr_model(det_name):
-        from jasna.mosaic.rfdetr import compile_rfdetr_engine
-
-        config = rfdetr_model_config(det_name)
-        compile_rfdetr_engine(
-            detection_model_path,
-            device,
-            batch_size=config.engine_batch_size(batch_size),
-            dynamic_batch=config.dynamic_batch,
-            fp16=bool(fp16),
-        )
-    elif is_yolo_model(det_name):
-        from jasna.mosaic.yolo_tensorrt_compilation import compile_yolo_to_tensorrt_engine
-        from jasna.mosaic.yolo import YoloMosaicDetectionModel
-
-        compile_yolo_to_tensorrt_engine(
-            detection_model_path,
-            batch=int(batch_size),
-            fp16=bool(fp16) and (device.type == "cuda"),
-            imgsz=YoloMosaicDetectionModel.DEFAULT_IMGSZ,
-            device=device,
-        )

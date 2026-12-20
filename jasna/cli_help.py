@@ -204,8 +204,8 @@ CLI_HELP: dict[str, str] = {
         'zelefans-vr-yolo-v2 are optional downloads (default: %(default)s)'
     ),
     "detection_model_path": (
-        'Optional path to detection weights. If not set, uses "model_weights/<detection-model>": .onnx for '
-        'RF-DETR on NVIDIA, .pt for RF-DETR on AMD and for YOLO.'
+        'Optional path to detection weights. If not set, uses "model_weights/<detection-model>": .pt for '
+        'RF-DETR and YOLO.'
     ),
     "stream": (
         'Enable HLS streaming mode (no file output). Serves processed video via HTTP for playback in '

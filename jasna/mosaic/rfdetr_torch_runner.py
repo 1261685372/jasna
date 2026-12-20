@@ -17,9 +17,9 @@ from jasna.mosaic.rfdetr_sync_free import export_without_host_syncs
 
 logger = logging.getLogger(__name__)
 
-# RF-DETR-Seg size -> rfdetr package class. AMD runs the .pt through the rfdetr
-# torch model (no ONNX/MIGraphX); the size cannot be inferred from the trimmed
-# deploy checkpoint args, so the detection registry supplies it.
+# RF-DETR-Seg size -> rfdetr package class. The .pt runs through the rfdetr
+# torch model; the size cannot be inferred from the trimmed deploy checkpoint
+# args, so the detection registry supplies it.
 _VARIANT_CLASSES: dict[str, str] = {
     "nano": "RFDETRSegNano",
     "small": "RFDETRSegSmall",
@@ -43,8 +43,8 @@ class TorchTensorInfo:
 
 
 class RfDetrTorchRunner:
-    """AMD/ROCm RF-DETR path: run the trained checkpoint through the rfdetr torch
-    model instead of ONNX + MIGraphX. Mirrors the runner contract consumed by
+    """RF-DETR torch path: run the trained checkpoint through the rfdetr torch
+    model. Mirrors the runner contract consumed by
     ``RfDetrMosaicDetectionModel`` (``input_names``/``input_dtypes``/``outputs``/
     ``output_names``/``infer``/``close``) and runs the export forward the ONNX
     graph is traced from, so it emits the same ``dets``/``labels``/``masks``."""
@@ -69,7 +69,7 @@ class RfDetrTorchRunner:
             import rfdetr
         except ImportError as exc:
             raise RuntimeError(
-                "RF-DETR on AMD requires the rfdetr package (jasna[amd])"
+                "RF-DETR requires the rfdetr package, which is not installed"
             ) from exc
 
         cls_name = _VARIANT_CLASSES.get(variant)

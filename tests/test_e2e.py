@@ -25,10 +25,10 @@ TEST_CLIP = Path("assets/test_clip1_1080p.mp4")
 REQUIRES_TEST_CLIP = pytest.mark.skipif(not TEST_CLIP.exists(), reason="test clip not found")
 
 RESTORATION_MODEL_PTH = Path("model_weights/lada_mosaic_restoration_model_generic_v1.2.pth")
-RFDETR_ONNX = Path("model_weights/rfdetr-v5.onnx")
+RFDETR_WEIGHTS = Path("model_weights/rfdetr-v5.pt")
 
 REQUIRES_NVVFX = pytest.mark.skipif(find_spec("nvvfx") is None, reason="nvvfx (RTX Video Effects) not available")
-REQUIRES_RFDETR = pytest.mark.skipif(not RFDETR_ONNX.exists(), reason="rfdetr-v5 ONNX not found")
+REQUIRES_RFDETR = pytest.mark.skipif(not RFDETR_WEIGHTS.exists(), reason="rfdetr-v5 weights not found")
 REQUIRES_RESTORER_PTH = pytest.mark.skipif(
     not RESTORATION_MODEL_PTH.exists(),
     reason="restoration model PTH weights not found",
@@ -96,21 +96,20 @@ class TestVideoDecoderE2E:
 @REQUIRES_RFDETR
 class TestDetectionE2E:
     def test_rfdetr_detection_on_real_frames(self):
-        from jasna.session_factory import build_compiled_detection_model
+        from jasna.mosaic.detection_registry import build_detection_model
 
         meta = get_video_meta_data(str(TEST_CLIP))
         from jasna.media.video_decoder import VideoReader
 
         device = torch.device("cuda:0")
         bs = 4
-        model = build_compiled_detection_model(
+        model = build_detection_model(
             "rfdetr-v5",
-            RFDETR_ONNX,
+            RFDETR_WEIGHTS,
             device=device,
             batch_size=bs,
             fp16=True,
             score_threshold=0.25,
-            log_callback=None,
         )
 
         with VideoReader(str(TEST_CLIP), batch_size=bs, device=device, metadata=meta, deinterlace="off") as reader:
@@ -186,7 +185,7 @@ class TestFullPipelineE2E:
             device="cuda:0",
             batch_size=4,
             detection_model_name="rfdetr-v5",
-            detection_model_path=RFDETR_ONNX,
+            detection_model_path=RFDETR_WEIGHTS,
             restoration_model_path=RESTORATION_MODEL_PTH,
             compile_basicvsrpp=False,
             max_clip_size=60,

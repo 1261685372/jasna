@@ -217,7 +217,7 @@ def test_gui_activation_keeps_exact_ltx_entitlements(lease_api, monkeypatch, tmp
     monkeypatch.setattr(lease, "saved_models", lambda: ["ltx-2.5-v4"])
     assert model_files.missing_downloads(tmp_path, "distilled", fast=False)
     assert not ltx_models.license_missing(tmp_path, "distilled", False, False, "auto", "auto")
-    monkeypatch.setattr(lease, "saved_models", lambda: ["unet-4x"])
+    monkeypatch.setattr(lease, "saved_models", lambda: ["sd-15-jav"])
     assert ltx_models.license_missing(tmp_path, "distilled", False, False, "auto", "auto")
 
 

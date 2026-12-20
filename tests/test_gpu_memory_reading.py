@@ -41,17 +41,6 @@ def windows_nvidia_beside_other_programs(monkeypatch):
 
 
 @pytest.mark.usefixtures("windows_nvidia_beside_other_programs")
-def test_the_tensorrt_workspace_stays_within_the_vram_free_on_the_whole_card(monkeypatch, memory_records):
-    from jasna.trt import torch_tensorrt_export
-
-    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
-    workspace = torch_tensorrt_export.get_workspace_size_bytes()
-    assert 0 < workspace <= WHOLE_CARD_FREE
-    (record,) = memory_records("tensorrt workspace")
-    assert (dict(record.inputs)["free"], dict(record.inputs)["view"]) == (WHOLE_CARD_FREE, 20 * GIB)
-
-
-@pytest.mark.usefixtures("windows_nvidia_beside_other_programs")
 def test_the_editor_scan_keeps_its_masks_in_ram_when_other_programs_hold_the_vram(memory_records):
     """CUDA's figure leaves room for the masks; the whole card has less free than the scan leaves on it."""
     from jasna.gui.mosaic_scan import _ScanTensorCollector

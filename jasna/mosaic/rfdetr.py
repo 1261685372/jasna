@@ -12,8 +12,7 @@ from torch.nn import functional as F
 
 logger = logging.getLogger(__name__)
 
-from jasna.accelerator import cuda_arch_name, current_stream, is_amd_device, is_nvidia_device, new_stream, stream_context
-from jasna.engine_paths import get_onnx_tensorrt_engine_path
+from jasna.accelerator import current_stream, new_stream, stream_context
 from jasna.media.resize_normalize import ResizeNormalizer
 from jasna.mosaic.detections import Detections
 from jasna.tensor_utils import pad_batch_with_last
@@ -21,25 +20,6 @@ from jasna.tensor_utils import pad_batch_with_last
 
 _IMAGENET_MEAN = (0.485, 0.456, 0.406)
 _IMAGENET_STD = (0.229, 0.224, 0.225)
-
-
-def compile_rfdetr_engine(
-    weights_path: Path,
-    device: torch.device,
-    *,
-    batch_size: int,
-    dynamic_batch: bool,
-    fp16: bool,
-) -> Path:
-    from jasna.trt import compile_onnx_to_tensorrt_engine
-    return compile_onnx_to_tensorrt_engine(
-        weights_path,
-        device,
-        batch_size=int(batch_size),
-        fp16=bool(fp16),
-        workspace_gb=20,
-        dynamic_batch=dynamic_batch,
-    )
 
 
 class RfDetrMosaicDetectionModel:
@@ -53,7 +33,6 @@ class RfDetrMosaicDetectionModel:
         batch_size: int,
         device: torch.device,
         resolution: int,
-        dynamic_batch: bool,
         torch_variant: str | None = None,
         score_threshold: float = DEFAULT_SCORE_THRESHOLD,
         fp16: bool = True,
@@ -62,7 +41,6 @@ class RfDetrMosaicDetectionModel:
         self.batch_size = int(batch_size)
         self.device = device
         self.resolution = int(resolution)
-        self.dynamic_batch = bool(dynamic_batch)
         self.score_threshold = float(score_threshold)
         self._normalization_cache: dict[
             tuple[torch.device, torch.dtype], tuple[torch.Tensor, torch.Tensor]
@@ -70,45 +48,25 @@ class RfDetrMosaicDetectionModel:
         if self.batch_size <= 0:
             raise ValueError(f"batch_size must be > 0, got {batch_size}")
 
-        if is_amd_device(self.device):
-            if torch_variant is None:
-                raise RuntimeError(
-                    f"RF-DETR on AMD requires a torch variant for {weights_path.name}"
-                )
-            from jasna.mosaic.rfdetr_torch_runner import RfDetrTorchRunner
-
-            self.runner = RfDetrTorchRunner(
-                self.weights_path,
-                input_shapes=[
-                    (self.batch_size, 3, self.resolution, self.resolution)
-                ],
-                device=self.device,
-                fp16=bool(fp16),
-                resolution=self.resolution,
-                variant=torch_variant,
-            )
-            self.engine_path = self.weights_path
-            self._stream = new_stream(self.device)
-        elif is_nvidia_device(self.device):
-            from jasna.trt import require_engine_file
-            from jasna.trt.trt_runner import TrtRunner
-
-            self.engine_path = get_onnx_tensorrt_engine_path(
-                self.weights_path, gpu=cuda_arch_name(self.device), batch_size=self.batch_size, fp16=bool(fp16),
-                dynamic_batch=self.dynamic_batch,
-            )
-            self.runner = TrtRunner(
-                require_engine_file(self.engine_path),
-                input_shapes=[
-                    (self.batch_size, 3, self.resolution, self.resolution)
-                ],
-                device=self.device,
-            )
-            self._stream = None
-        else:
+        if torch_variant is None:
             raise RuntimeError(
-                f"RF-DETR is not supported on device backend {self.device.type!r}"
+                f"RF-DETR requires a torch variant for {weights_path.name}"
             )
+        from jasna.mosaic.rfdetr_torch_runner import RfDetrTorchRunner
+
+        self.runner = RfDetrTorchRunner(
+            self.weights_path,
+            input_shapes=[
+                (self.batch_size, 3, self.resolution, self.resolution)
+            ],
+            device=self.device,
+            fp16=bool(fp16),
+            resolution=self.resolution,
+            variant=torch_variant,
+        )
+        # CPU runs have no accelerator stream to detach: torch.cpu.Stream lacks the .device
+        # stream_context reads, and __call__ treats a None stream as "detect inline".
+        self._stream = new_stream(self.device) if self.device.type != "cpu" else None
         self._input_name = self.runner.input_names[0]
         self.input_dtype = self.runner.input_dtypes[self._input_name]
         resizer = ResizeNormalizer(
@@ -132,12 +90,11 @@ class RfDetrMosaicDetectionModel:
         )
         self.masks_out = next(k for k in self.runner.output_names if self.runner.outputs[k].ndim == 4)
         self.logits_out = next(k for k in self.runner.output_names if k not in {self.boxes_out, self.masks_out})
-        logger.info("RF-DETR detection model loaded: %s (batch_size=%d)", self.engine_path, self.batch_size)
+        logger.info("RF-DETR detection model loaded: %s (batch_size=%d)", self.weights_path, self.batch_size)
 
     def close(self) -> None:
-        if self.runner is not None:
-            self.runner.close()
-            self.runner = None
+        self.runner.close()
+        self.runner = None
 
     def _normalization(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         key = (x.device, x.dtype)
@@ -162,7 +119,7 @@ class RfDetrMosaicDetectionModel:
         return (x - mean) / std
 
     def _infer(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        # Short batches are padded too: AMD's MIOpen tuning holds only the full batch size.
+        # Short batches are padded too: MIOpen tuning holds only the full batch size.
         if x.shape[0] == self.batch_size:
             return self.runner.infer({self._input_name: x})
 

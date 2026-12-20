@@ -227,7 +227,7 @@ class AppSettings:
     denoise_strength: str = "none"  # none, low, medium, high
     
     # Secondary restoration
-    secondary_restoration: str = "none"  # none, unet-4x, tvai, rtx-super-res
+    secondary_restoration: str = "none"  # none, realplksr, tvai, rtx-super-res
     tvai_ffmpeg_path: str = TVAI_DEFAULT_FFMPEG_PATH
     tvai_model: str = TVAI_DEFAULT_MODEL
     tvai_scale: int = TVAI_DEFAULT_SCALE

@@ -191,13 +191,12 @@ def test_saved_progress_wins_over_file_conflict(tmp_path, monkeypatch, file_conf
     monkeypatch.setattr(
         "jasna.gui.processor.build_video_session", lambda *_a, **_k: MagicMock(device=torch.device("cpu"))
     )
-    monkeypatch.setattr("jasna.engine_compiler.ensure_engines_compiled", lambda *_a, **_k: None)
     job = JobItem(path=tmp_path / "clip.mp4")
     job.path.touch()
     if ranges in ("editor", "basicvsrpp_editor"):
         job.segments = (SegmentRange(2.5, 3.0),)
     settings = AppSettings(
-        restoration_model="basicvsrpp" if ranges == "basicvsrpp_editor" else "ltx", ltx_auto_split=ranges == "routing", codec="av1", encoder_cq=38,
+        restoration_model="basicvsrpp" if ranges == "basicvsrpp_editor" else "ltx", ltx_auto_split=ranges == "routing", codec="h264", encoder_cq=38,
         vr_mode="off", file_conflict=file_conflict,
     )
     processor = gui_processor()

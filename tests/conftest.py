@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Kruk2 and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Load NVIDIA TensorRT DLLs first when the active environment provides them."""
+"""Shared pytest fixtures and collection rules."""
 import gc
 import hashlib
 import logging
@@ -14,28 +14,26 @@ from unittest.mock import patch
 
 import pytest
 
-_HAS_TENSORRT = find_spec("tensorrt") is not None
-
-if _HAS_TENSORRT and find_spec("tensorrt_libs") is not None:
-    import tensorrt_libs  # noqa: F401
-
 import torch
 
-collect_ignore = [] if _HAS_TENSORRT else [
-    "test_rtx_superres_restorer.py",
-    "test_trt_utils.py",
-]
+collect_ignore = []
 if find_spec("triton") is None:
     collect_ignore.append("test_na_triton.py")
 
 
 def pytest_configure(config):
-    """Turn off CustomTkinter's per-monitor DPI detection on Windows, as ``run_gui()`` does.
+    """Put the repo's ``tools/`` (bundled ffmpeg/ffprobe) on PATH, so media tests find them
+    on machines without a system ffmpeg, as the frozen app finds them next to its binary.
+
+    Also turns off CustomTkinter's per-monitor DPI detection on Windows, as ``run_gui()`` does.
 
     Otherwise every CTk window multiplies its sizes by the test machine's display scaling,
     so GUI tests would pass or fail depending on the monitor. With it off, the only scaling
     is the factor a test sets (see ``hidpi``), exactly as on Linux.
     """
+    tools = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")
+    if os.path.isdir(tools):
+        os.environ["PATH"] = tools + os.pathsep + os.environ.get("PATH", "")
     if sys.platform == "win32":
         import customtkinter as ctk
 
@@ -407,7 +405,6 @@ def fake_job_pipelines(monkeypatch, tmp_path, stub_processor_gpu, user_config_di
     pipelines = FakeJobPipelines()
     monkeypatch.setattr("jasna.gui.processor.build_job_pipeline", pipelines.build)
     monkeypatch.setattr("jasna.gui.processor.build_video_session", lambda *_a, **_k: MagicMock(device=torch.device("cpu")))
-    monkeypatch.setattr("jasna.engine_compiler.ensure_engines_compiled", lambda *_a, **_k: None)
     monkeypatch.setattr(
         "jasna.gui.processor.build_image_session",
         lambda *_a, **_k: ImageSession(MagicMock(), MagicMock(), torch.device("cpu"), fp16=False),

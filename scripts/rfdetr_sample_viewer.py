@@ -12,8 +12,8 @@ Classifies each sample image by resolution and runs the matching detector set:
                                                 composite the two eyes back together.
 
 Several models can be attached to each category; press Q / E to swap between them on
-the current frame. TensorRT engines are built through jasna's own logic
-(``precompile_detection_engine``), so the viewer sees exactly what the pipeline sees.
+the current frame. Detectors are built through jasna's own logic
+(``build_detection_model``), so the viewer sees exactly what the pipeline sees.
 Any detector jasna supports works here (RF-DETR and YOLO share one interface).
 
 Window controls:
@@ -94,7 +94,6 @@ def main() -> int:
         build_detection_model,
         coerce_detection_model_name,
         detection_model_weights_path,
-        precompile_detection_engine,
         recommended_score_threshold,
     )
 
@@ -153,25 +152,6 @@ def main() -> int:
     if needs_vr and not vr_models:
         print("need at least one available VR model", file=sys.stderr)
         return 2
-
-    models_to_prepare = (
-        (non_vr_models if needs_non_vr else [])
-        + (vr_models if needs_vr else [])
-    )
-    for name in dict.fromkeys(models_to_prepare):
-        path = detection_model_weights_path(name)
-        print(
-            f"[engine] ensuring TensorRT engine for {name} "
-            f"({path.name}, requested batch={args.batch}) ...",
-            flush=True,
-        )
-        precompile_detection_engine(
-            name,
-            path,
-            batch_size=args.batch,
-            device=device,
-            fp16=True,
-        )
 
     _model_cache: dict[str, object] = {}
 

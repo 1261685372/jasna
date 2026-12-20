@@ -11,8 +11,6 @@ import torch
 import torch.nn.functional as F
 from ultralytics.utils import nms, ops
 
-from jasna.accelerator import cuda_arch_name, is_nvidia_device
-from jasna.engine_paths import get_yolo_tensorrt_engine_path
 from jasna.media.resize_normalize import ResizeNormalizer
 from jasna.mosaic.detections import Detections
 
@@ -133,51 +131,30 @@ class YoloMosaicDetectionModel:
             raise ValueError(f"imgsz must be > 0, got {imgsz}")
         self.stride = 32
         self.end2end = False
-        self.runner = None
         self.input_dtype = torch.float16 if self.fp16 else torch.float32
 
         runtime_path = self.model_path
-        if is_nvidia_device(self.device):
-            from jasna.trt import require_engine_file
+        from ultralytics.nn.autobackend import AutoBackend
 
-            runtime_path = require_engine_file(
-                get_yolo_tensorrt_engine_path(
-                    self.model_path, gpu=cuda_arch_name(self.device), batch_size=self.batch_size, fp16=self.fp16
-                )
-            )
-
-        if runtime_path.suffix.lower() == ".engine":
-            from jasna.trt.trt_runner import TrtRunner
-
-            self.runner = TrtRunner(
-                runtime_path,
-                input_shapes=[(self.batch_size, 3, self.imgsz, self.imgsz)],
-                device=self.device,
-            )
-            self._input_name = self.runner.input_names[0]
-            self.input_dtype = self.runner.input_dtypes[self._input_name]
-        else:
-            from ultralytics.nn.autobackend import AutoBackend
-
-            self.model = AutoBackend(
-                model=str(runtime_path),
-                device=self.device,
-                fp16=bool(self.fp16),
-                fuse=True,
-                verbose=False,
-            )
-            self.fp16 = bool(getattr(self.model, "fp16", self.fp16))
-            self.names = getattr(self.model, "names", {})
-            self.end2end = bool(getattr(self.model, "end2end", False))
-            self.input_dtype = torch.float16 if self.fp16 else torch.float32
-            stride_attr = getattr(self.model, "stride", None)
-            if isinstance(stride_attr, torch.Tensor):
-                self.stride = int(stride_attr.max().item())
-            elif isinstance(stride_attr, (tuple, list)):
-                self.stride = int(max(int(x) for x in stride_attr))
-            elif stride_attr is not None:
-                self.stride = int(stride_attr)
-            self.model.eval()
+        self.model = AutoBackend(
+            model=str(runtime_path),
+            device=self.device,
+            fp16=bool(self.fp16),
+            fuse=True,
+            verbose=False,
+        )
+        self.fp16 = bool(getattr(self.model, "fp16", self.fp16))
+        self.names = getattr(self.model, "names", {})
+        self.end2end = bool(getattr(self.model, "end2end", False))
+        self.input_dtype = torch.float16 if self.fp16 else torch.float32
+        stride_attr = getattr(self.model, "stride", None)
+        if isinstance(stride_attr, torch.Tensor):
+            self.stride = int(stride_attr.max().item())
+        elif isinstance(stride_attr, (tuple, list)):
+            self.stride = int(max(int(x) for x in stride_attr))
+        elif stride_attr is not None:
+            self.stride = int(stride_attr)
+        self.model.eval()
         self._empty_masks_cache: dict[tuple[int, int], torch.Tensor] = {}
         resizer = ResizeNormalizer(
             device=self.device,
@@ -207,9 +184,6 @@ class YoloMosaicDetectionModel:
         return _letterbox_normalized_bchw(x, new_shape=(self.imgsz, self.imgsz))
 
     def close(self) -> None:
-        if self.runner is not None:
-            self.runner.close()
-            self.runner = None
         self.model = None
         self._empty_masks_cache.clear()
 
@@ -225,13 +199,7 @@ class YoloMosaicDetectionModel:
         self, x: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, int]:
         with torch.inference_mode():
-            if self.runner is not None:
-                outs = self.runner.infer({self._input_name: x})
-                pred = next(t for t in outs.values() if t.ndim == 3)
-                proto = next(t for t in outs.values() if t.ndim == 4)
-                raw = (pred, proto)
-            else:
-                raw = self.model(x)
+            raw = self.model(x)
 
         if not isinstance(raw, (tuple, list)) or len(raw) < 2:
             raise RuntimeError(f"Unexpected YOLO output type/shape: {type(raw)}")

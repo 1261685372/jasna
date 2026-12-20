@@ -508,15 +508,13 @@ def test_ltx_offers_only_rtx_super_res_also_with_routing(panel_factory) -> None:
 
 @pytest.mark.parametrize("routing", [False, True])
 def test_ltx_clears_an_unavailable_secondary_restorer(panel_factory, monkeypatch, tmp_path, routing) -> None:
-    from jasna import engine_paths
-
-    model = tmp_path / "unet-4x.onnx"
-    model.touch()
-    monkeypatch.setattr(engine_paths, "UNET4X_ONNX_PATH", model)
+    weights = tmp_path / "realplksr-nomoswebphoto-4x.safetensors"
+    weights.touch()
+    monkeypatch.setattr("jasna.restorer.realplksr_secondary_restorer.realplksr_weights_path", lambda: weights)
     panel = panel_factory(True)
     if routing:
         _widget(panel, "ltx_auto_split")._toggle()
-    panel._secondary_section._engine_radios["unet-4x"].invoke()
+    panel._secondary_section._engine_radios["realplksr"].invoke()
 
     _select_ltx(panel)
 
@@ -524,34 +522,30 @@ def test_ltx_clears_an_unavailable_secondary_restorer(panel_factory, monkeypatch
 
 
 def test_applying_ltx_with_an_unavailable_secondary_restorer_clears_it(panel_factory, monkeypatch, tmp_path) -> None:
-    from jasna import engine_paths
-
-    model = tmp_path / "unet-4x.onnx"
-    model.touch()
-    monkeypatch.setattr(engine_paths, "UNET4X_ONNX_PATH", model)
+    weights = tmp_path / "realplksr-nomoswebphoto-4x.safetensors"
+    weights.touch()
+    monkeypatch.setattr("jasna.restorer.realplksr_secondary_restorer.realplksr_weights_path", lambda: weights)
     panel = panel_factory(True)
 
-    _apply(panel, AppSettings(restoration_model="ltx", secondary_restoration="unet-4x"))
+    _apply(panel, AppSettings(restoration_model="ltx", secondary_restoration="realplksr"))
 
     assert panel.get_settings().secondary_restoration == "none"
 
 
 def test_amd_secondary_choices_and_busy_state(panel_factory, monkeypatch, tmp_path) -> None:
-    from jasna import engine_paths
-
-    model = tmp_path / "unet-4x.onnx"
-    model.touch()
-    monkeypatch.setattr(engine_paths, "UNET4X_ONNX_PATH", model)
+    weights = tmp_path / "realplksr-nomoswebphoto-4x.safetensors"
+    weights.touch()
+    monkeypatch.setattr("jasna.restorer.realplksr_secondary_restorer.realplksr_weights_path", lambda: weights)
     panel = panel_factory(True)
     panel.set_gpu_support(vendor=AcceleratorVendor.AMD, blackwell=False, frame_generation=False)
     radios = panel._secondary_section._engine_radios
-    radios["unet-4x"].invoke()
-    assert panel.get_settings().secondary_restoration == "unet-4x"
+    radios["realplksr"].invoke()
+    assert panel.get_settings().secondary_restoration == "realplksr"
     assert radios["tvai"].cget("state") == radios["rtx-super-res"].cget("state") == "disabled"
 
     panel._secondary_section.set_enabled(False)
     panel.set_gpu_support(vendor=AcceleratorVendor.NVIDIA, blackwell=False, frame_generation=True)
-    assert radios["unet-4x"].cget("state") == "disabled"
+    assert radios["realplksr"].cget("state") == "disabled"
     panel._secondary_section.set_enabled(True)
     assert radios["tvai"].cget("state") == "normal"
 
@@ -631,13 +625,10 @@ def test_amd_runs_installed_source_models_without_the_trial(panel_factory) -> No
     assert section.unavailable_reason() is None
 
 
-def test_processing_locks_secondary_controls_and_keeps_missing_unet4x_disabled(
+def test_processing_locks_secondary_controls_and_keeps_missing_realplksr_disabled(
     panel_factory, monkeypatch, tmp_path, caplog
 ) -> None:
-    from jasna import engine_paths
-
-    monkeypatch.setattr(engine_paths, "UNET4X_ONNX_PATH", tmp_path / "missing.onnx")
-    monkeypatch.setattr(engine_paths, "UNET4X_ONNX_ENC_PATH", tmp_path / "missing.onnx.enc")
+    monkeypatch.setattr("jasna.restorer.realplksr_secondary_restorer.realplksr_weights_path", lambda: tmp_path / "missing.safetensors")
     panel = panel_factory(True)
     secondary = next(section for section in panel._sections if isinstance(section, SecondarySection))
     controls = [*secondary._engine_radios.values(), secondary._tvai_denoise_switch]
@@ -650,7 +641,7 @@ def test_processing_locks_secondary_controls_and_keeps_missing_unet4x_disabled(
     assert locked == ["disabled"] * len(controls)
     assert {value: radio.cget("state") for value, radio in secondary._engine_radios.items()} == {
         "none": "normal",
-        "unet-4x": "disabled",
+        "realplksr": "disabled",
         "tvai": "normal",
         "rtx-super-res": "normal",
     }

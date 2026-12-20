@@ -24,8 +24,8 @@ LARGE_KERNEL_SHRINK = 16
 
 def group_norm(features: torch.Tensor, norm: nn.GroupNorm) -> torch.Tensor:
     """``norm(features)`` as one scale and shift per channel from fp32 group statistics: ROCm's
-    group norm kernel takes about 4x as long. ONNX exports keep the GroupNorm, which TensorRT fuses
-    (1.6x faster than this form there)."""
+    group norm kernel takes about 4x as long. ONNX exports keep the GroupNorm, which the
+    ONNX runtime fuses (1.6x faster than this form there)."""
     if torch.onnx.is_in_onnx_export():
         return norm(features)
     batch, channels = features.shape[:2]

@@ -9,7 +9,7 @@ import torch
 logger = logging.getLogger(__name__)
 from torch import Tensor
 
-from jasna.accelerator import has_fast_fp16, is_amd_device, is_nvidia_device
+from jasna.accelerator import has_fast_fp16, is_amd_device
 from jasna.models.basicvsrpp.inference import load_model
 from jasna.upscale.nvvfx_effects import on_default_stream
 
@@ -46,56 +46,33 @@ class BasicvsrppMosaicRestorer:
         checkpoint_path: str,
         device: torch.device,
         max_clip_size: int,
-        use_tensorrt: bool,
         fp16: bool,
     ):
         self.device = torch.device(device)
         self.max_clip_size = int(max_clip_size)
-        # TensorRT picks fast kernels by itself; PyTorch fp16 runs 4x slower than fp32 on GTX 16 cards.
-        fp16 = fp16 and (use_tensorrt or has_fast_fp16(self.device))
+        # PyTorch fp16 runs 4x slower than fp32 on GPUs without fast fp16 (e.g. GTX 16 cards).
+        fp16 = fp16 and has_fast_fp16(self.device)
         self.input_dtype = torch.float16 if fp16 else torch.float32
 
         self._checkpoint_path = checkpoint_path
-        self._use_tensorrt = use_tensorrt
         self._fp16 = fp16
         self._load()
 
     def _load(self) -> None:
-        checkpoint_path, use_tensorrt, fp16 = self._checkpoint_path, self._use_tensorrt, self._fp16
+        checkpoint_path, fp16 = self._checkpoint_path, self._fp16
         self._split_forward = None
         self._clip_graph = None
         self.model = None
-        self.uses_tensorrt = False
 
-        if use_tensorrt and is_nvidia_device(self.device):
-            from jasna.restorer.basicvsrpp_sub_engines import create_split_forward
+        from jasna.restorer.basicvsrpp_sub_engines import create_eager_split_forward
 
-            generator = load_model(checkpoint_path, self.device, fp16)
-            self._split_forward = create_split_forward(
-                generator=generator,
-                model_weights_path=checkpoint_path,
-                device=self.device,
-                fp16=fp16,
-            )
-            if self._split_forward is not None:
-                self.uses_tensorrt = True
-                logger.info("BasicVSR++ using TRT sub-engines (fp16=%s)", fp16)
-            else:
-                self.model = generator
-                logger.info("BasicVSR++ sub-engines not found, using PyTorch model (fp16=%s)", fp16)
-        elif is_amd_device(self.device):
-            from jasna.restorer.basicvsrpp_sub_engines import create_eager_split_forward
-
-            self._split_forward = create_eager_split_forward(load_model(checkpoint_path, self.device, fp16))
-            if os.environ.get(AMD_GRAPHS_ENV, "1") != "0":
-                self._clip_graph = _ClipGraph(self._split_forward, self.max_clip_size, self.device, self.input_dtype)
-            logger.info(
-                "BasicVSR++ using the split forward with PyTorch sub-modules (fp16=%s, graph=%s)",
-                fp16, self._clip_graph is not None,
-            )
-        else:
-            self.model = load_model(checkpoint_path, self.device, fp16)
-            logger.info("BasicVSR++ loaded from checkpoint: %s (fp16=%s)", checkpoint_path, fp16)
+        self._split_forward = create_eager_split_forward(load_model(checkpoint_path, self.device, fp16))
+        if is_amd_device(self.device) and os.environ.get(AMD_GRAPHS_ENV, "1") != "0":
+            self._clip_graph = _ClipGraph(self._split_forward, self.max_clip_size, self.device, self.input_dtype)
+        logger.info(
+            "BasicVSR++ using the split forward with PyTorch sub-modules (fp16=%s, graph=%s)",
+            fp16, self._clip_graph is not None,
+        )
 
     def close(self) -> None:
         """Frees the model; the next ``raw_process`` loads it again."""
@@ -118,7 +95,7 @@ class BasicvsrppMosaicRestorer:
             stacked = torch.stack(video).to(device=self.device, dtype=self.input_dtype, memory_format=torch.contiguous_format).div_(255.0)
             if self.device.type != "cuda":
                 return self._forward(stacked.unsqueeze(0)).squeeze(0)
-            # The TensorRT sub-engines return wrong frames when called from a non-default stream.
+            # The split forward runs on the default stream; the result is recorded on the caller's.
             caller = torch.cuda.current_stream(self.device)
             with on_default_stream(self.device):
                 result = self._forward(stacked.unsqueeze(0)).squeeze(0)

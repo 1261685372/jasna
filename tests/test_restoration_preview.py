@@ -11,7 +11,6 @@ import pytest
 import torch
 
 from factories import make_pipeline, video_metadata
-from jasna.gui.engine_preflight import EnginePreflightResult
 from jasna.gui.models import AppSettings, JobItem
 from jasna.gui.queues import Cancel, Stop
 from jasna.gui.restoration_preview import (
@@ -272,14 +271,12 @@ def _queue_jobs(app, tmp_path, statuses) -> list:
 def start_calls(jasna_app, monkeypatch) -> dict[str, list]:
     """What Start validated and handed to the processor; neither validation nor processing runs."""
     calls: dict[str, list] = {"validated": [], "started": []}
-    preflight = EnginePreflightResult(requirements=())
 
     def validate(settings, jobs, **_kwargs):
         calls["validated"].append(list(jobs))
         return []
 
     monkeypatch.setattr("jasna.gui.validation.validate_gui_start", validate)
-    monkeypatch.setattr("jasna.gui.engine_preflight.run_engine_preflight", lambda _settings, _jobs: preflight)
     monkeypatch.setattr(jasna_app._processor, "start", lambda jobs, *_args, **_kwargs: calls["started"].append(jobs))
     return calls
 

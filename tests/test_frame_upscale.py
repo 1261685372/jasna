@@ -28,7 +28,7 @@ from jasna.upscale.dlss5 import (
     dlss5_unavailable_reason,
     render_size_from_setup,
 )
-from jasna.upscale.network import UPSCALE_NETWORKS, network_engine_path, network_input_sizes
+from jasna.upscale.network import UPSCALE_NETWORKS, network_input_sizes
 from jasna.vr180 import VrModeResolution
 
 REPO = Path(__file__).resolve().parents[1]
@@ -73,16 +73,6 @@ def test_a_network_runs_twice_only_when_one_pass_leaves_the_frame_much_smaller(
     sizes = network_input_sizes(network, source, output)
 
     assert [height for _, height in sizes] == [source_height * network.scale**index for index in range(passes)]
-
-
-def test_each_network_input_size_and_precision_has_its_own_engine():
-    paths = {
-        network_engine_path(network, size, fp16=fp16, gpu="sm89").name
-        for network in UPSCALE_NETWORKS.values() for size in ((1920, 1080), (1280, 720)) for fp16 in (True, False)
-    }
-
-    assert len(paths) == 4 * len(UPSCALE_NETWORKS)
-    assert all(name.endswith(".engine") for name in paths)
 
 
 def test_a_model_output_is_resized_to_exactly_the_output_size():
@@ -195,7 +185,7 @@ def test_the_settings_tag_records_the_upscaling(overrides, recorded):
     settings = job_settings(
         session_config(**overrides), models=frozenset({"basicvsrpp"}), segments=None,
         vr=VrModeResolution("auto", "off", "", 16 / 9, "raw"), ltx_weights=None, ltx_large_canvas=None,
-        basicvsrpp_tensorrt=False, frame_rate=FrameRateRetarget(Fraction(24), Fraction(24)), deinterlace="off",
+        frame_rate=FrameRateRetarget(Fraction(24), Fraction(24)), deinterlace="off",
     )
 
     assert settings["output"]["upscale"] == recorded
@@ -375,7 +365,7 @@ def test_realplksr_group_norm_matches_torch_group_norm(dtype):
     assert torch.allclose(actual, expected, atol=1e-5 if dtype == torch.float32 else 2e-2)
 
 
-def test_realplksr_exports_its_group_norms_for_tensorrt_to_fuse():
+def test_realplksr_exports_its_group_norms_for_fusion():
     import io
 
     onnx = pytest.importorskip("onnx")
@@ -424,46 +414,6 @@ def test_realplksr_large_kernel_features_past_fp16_range_still_give_the_fp32_ups
     upscaled = RealPlksr(loud, scale=2).half()(image.half()).float()
 
     assert torch.allclose(upscaled, expected, atol=2e-2)
-
-
-NETWORK_GPU_SCRIPT = """
-import sys
-import torch
-from jasna.accelerator import cuda_arch_name
-from jasna.upscale.network import UPSCALE_NETWORKS, NetworkFrameUpscaler, compile_network_engine, network_engine_path
-
-network = UPSCALE_NETWORKS[sys.argv[1]]
-device = torch.device("cuda")
-torch.manual_seed(0)
-frame = (torch.rand(3, 36, 64) * 255).to(torch.uint8).to(device)
-output = (64 * network.scale, 36 * network.scale)
-engine = network_engine_path(network, (64, 36), fp16=True, gpu=cuda_arch_name(device))
-compile_network_engine(network, (64, 36), device, fp16=True)
-try:
-    upscaler = NetworkFrameUpscaler(network, device, source_size=(64, 36), output_size=output, fp16=True, strength=1.0)
-    with torch.cuda.stream(torch.cuda.Stream(device, priority=-1)):
-        tensorrt = upscaler(frame)
-    torch.cuda.synchronize()
-    upscaler.close()
-finally:
-    engine.unlink()
-reference = network.network().to(device)(frame[None].float() / 255.0).clamp(0, 1).mul(255).round()[0]
-error = (tensorrt.float() - reference).abs().mean().item()
-print(tuple(tensorrt.shape) == (3, output[1], output[0]), tensorrt.dtype, error < 1.0)
-"""
-
-
-@pytest.mark.skipif(
-    not torch.cuda.is_available() or importlib.util.find_spec("tensorrt") is None, reason="needs CUDA and TensorRT"
-)
-@pytest.mark.parametrize("model", sorted(UPSCALE_NETWORKS))
-def test_the_tensorrt_engine_matches_the_pytorch_network(model):
-    if not (REPO / UPSCALE_NETWORKS[model].weights_path).exists():
-        pytest.skip(f"needs the {model} weights in model_weights")
-    result = subprocess.run(
-        [sys.executable, "-c", NETWORK_GPU_SCRIPT, model], capture_output=True, text=True, check=True, cwd=REPO
-    )
-    assert result.stdout.split("\n")[-2] == "True torch.uint8 True"
 
 
 RTX_GPU_SCRIPT = """
@@ -609,7 +559,7 @@ def test_cli_asks_before_downloading_the_dlss5_runtime(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("model", sorted(UPSCALE_NETWORKS))
-def test_without_tensorrt_the_pytorch_network_upscales_in_as_many_passes_as_needed(model):
+def test_the_pytorch_network_upscales_in_as_many_passes_as_needed(model):
     from jasna.upscale.network import NetworkFrameUpscaler
 
     network = UPSCALE_NETWORKS[model]

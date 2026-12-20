@@ -302,7 +302,7 @@ def test_native_block_off_names_the_path_that_runs_instead(monkeypatch, cuda_cap
 
 
 def test_packaged_amd_names_its_torch_path_without_importing_triton(monkeypatch, caplog, amd_gpu):
-    """A release ships Triton only for UNet 4x; LTX runs on prebuilt kernels without importing it."""
+    """A release ships Triton only for RealPLKSR; LTX runs on prebuilt kernels without importing it."""
     from jasna import accelerator
 
     amd_gpu()

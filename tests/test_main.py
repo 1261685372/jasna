@@ -449,7 +449,7 @@ def test_segments_auto_on_a_folder_plans_each_video_and_skips_one_without_mosaic
         "--input", str(folder), "--output", str(tmp_path / "out"), *_model_args(tmp_path),
         "--segments", "auto", "--detection-score-threshold", "0.5",
     ]
-    with patch("jasna.session_factory.build_compiled_detection_model", return_value=BrightnessDetector()):
+    with patch("jasna.mosaic.detection_registry.build_detection_model", return_value=BrightnessDetector()):
         pipeline_cls = run_cli(argv)
 
     planned = {

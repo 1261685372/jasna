@@ -1,0 +1,78 @@
+import torch
+import pytest
+
+from jasna.pixels import to_uint8
+from jasna.restorer.realplksr_secondary_restorer import (
+    REALPLKSR_INPUT_SIZE,
+    REALPLKSR_OUTPUT_SIZE,
+    RealplksrSecondaryRestorer,
+)
+
+
+class FrameUpscaler(torch.nn.Module):
+    """Small 4x network for exercising secondary restoration on the CPU."""
+
+    def forward(self, x):
+        return torch.nn.functional.interpolate(x, scale_factor=4, mode="nearest")
+
+
+def frames(values):
+    return torch.stack([
+        torch.full((3, REALPLKSR_INPUT_SIZE, REALPLKSR_INPUT_SIZE), value)
+        for value in values
+    ])
+
+
+@pytest.fixture
+def restorer(monkeypatch):
+    # Keep the restorer uncompiled: Inductor needs a C++ toolchain this machine may lack.
+    monkeypatch.setattr("jasna.accelerator.has_triton", lambda: False)
+    monkeypatch.setattr("jasna.models.realplksr.load_realplksr", lambda path, *, scale=4: FrameUpscaler())
+    r = RealplksrSecondaryRestorer(device=torch.device("cpu"), fp16=False)
+    r._compile_before_pipeline_threads_start()
+    yield r
+    r.close()
+
+
+def test_restore_matches_model_and_preserves_keep_start_keep_end(restorer):
+    r = restorer
+    data = frames([0.2, 0.4, 0.6])
+    expected = to_uint8(FrameUpscaler()(data[1:2]))[0]
+
+    result = r.restore(data, keep_start=1, keep_end=2)
+
+    assert len(result) == 1
+    assert result[0].dtype == torch.uint8
+    assert result[0].shape == (3, REALPLKSR_OUTPUT_SIZE, REALPLKSR_OUTPUT_SIZE)
+    assert torch.equal(result[0].float(), expected)
+
+
+def test_restore_clamps_keep_bounds(restorer):
+    data = frames([0.2, 0.4])
+
+    assert restorer.restore(data, keep_start=0, keep_end=0) == []
+    assert len(restorer.restore(data, keep_start=-3, keep_end=99)) == 2
+
+
+def test_close_releases_model(restorer):
+    r = restorer
+    r.close()
+    assert r.model is None
+
+
+def test_has_triton_compiles_and_caches(monkeypatch):
+    calls = []
+
+    def fake_compile(model, **kwargs):
+        calls.append(kwargs)
+        return model
+
+    monkeypatch.setattr("jasna.accelerator.has_triton", lambda: True)
+    monkeypatch.setattr(torch, "compile", fake_compile)
+    monkeypatch.setattr("jasna.models.realplksr.load_realplksr", lambda path, *, scale=4: FrameUpscaler())
+
+    r = RealplksrSecondaryRestorer(device=torch.device("cpu"), fp16=False)
+    r.restore(frames([0.2, 0.4]), keep_start=1, keep_end=2)
+
+    assert len(calls) == 1
+    assert calls[0] == {"fullgraph": True, "dynamic": False}

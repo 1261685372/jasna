@@ -78,7 +78,7 @@ def test_postprocess_waits_for_the_gpu_once():
     assert len([w for w in caught if "called a synchronizing" in str(w.message)]) == 1
 
 
-def _build_rfdetr_model(*, dynamic_batch: bool = True):
+def _build_rfdetr_model():
     mock_runner = MagicMock()
     mock_runner.input_names = ["input"]
     mock_runner.input_dtypes = {"input": torch.float32}
@@ -89,38 +89,27 @@ def _build_rfdetr_model(*, dynamic_batch: bool = True):
         "pred_masks": torch.zeros(1, 100, 8, 8),
     }
 
-    engine_path = MagicMock()
-    engine_path.exists.return_value = True
-
-    with (
-        patch("jasna.mosaic.rfdetr.is_nvidia_device", return_value=True),
-        patch("torch.cuda.get_device_capability", return_value=(8, 9)),
-        patch("jasna.mosaic.rfdetr.get_onnx_tensorrt_engine_path", return_value=engine_path),
-        patch("jasna.trt.trt_runner.TrtRunner", return_value=mock_runner),
-    ):
+    with patch("jasna.mosaic.rfdetr_torch_runner.RfDetrTorchRunner", return_value=mock_runner):
         model = RfDetrMosaicDetectionModel(
-            weights_path=Path("model.onnx"),
+            weights_path=Path("model.pt"),
             batch_size=2,
             device=torch.device("cpu"),
             resolution=768,
-            dynamic_batch=dynamic_batch,
+            torch_variant="medium",
             fp16=False,
         )
     return model, mock_runner
 
 
 class TestRfDetrInit:
-    def test_amd_init_requires_torch_variant(self, monkeypatch, tmp_path):
-        import jasna.mosaic.rfdetr as module
-
-        monkeypatch.setattr(module, "is_amd_device", lambda _device: True)
+    def test_init_requires_torch_variant(self, tmp_path):
         with pytest.raises(RuntimeError, match="torch variant"):
             RfDetrMosaicDetectionModel(
                 weights_path=tmp_path / "rfdetr-v6.pt",
                 batch_size=1,
                 device=torch.device("cpu"),
                 resolution=576,
-                dynamic_batch=True,
+                torch_variant=None,
                 fp16=True,
             )
 
@@ -178,8 +167,8 @@ class TestRfDetrCall:
         assert det.boxes_xyxy[0].shape[0] == 1
         mock_runner.infer.assert_called_once()
 
-    def test_fixed_batch_model_pads_and_chunks(self):
-        model, mock_runner = _build_rfdetr_model(dynamic_batch=False)
+    def test_short_batches_are_padded_and_chunked(self):
+        model, mock_runner = _build_rfdetr_model()
         shared_outputs = {
             "pred_boxes": torch.zeros(2, 1, 4),
             "pred_logits": torch.zeros(2, 1, 1),
@@ -204,7 +193,7 @@ class TestRfDetrCall:
         assert outputs["pred_boxes"][:, 0, 0].tolist() == [1, 1, 2, 2, 3]
         assert mock_runner.infer.call_count == 3
 
-    def test_dynamic_batch_model_pads_a_short_batch_and_returns_only_its_frames(self):
+    def test_a_short_batch_is_padded_and_only_its_frames_are_returned(self):
         model, mock_runner = _build_rfdetr_model()
         fed_batches = []
 
@@ -248,18 +237,15 @@ class _BrightnessRunner:
         }
 
 
-def _amd_model(monkeypatch, device: torch.device) -> RfDetrMosaicDetectionModel:
-    import jasna.mosaic.rfdetr as module
+def _brightness_model(monkeypatch, device: torch.device) -> RfDetrMosaicDetectionModel:
     import jasna.mosaic.rfdetr_torch_runner as torch_runner_module
 
-    monkeypatch.setattr(module, "is_amd_device", lambda _device: True)
     monkeypatch.setattr(torch_runner_module, "RfDetrTorchRunner", lambda *a, **k: _BrightnessRunner())
     return RfDetrMosaicDetectionModel(
         weights_path=Path("rfdetr-v6.pt"),
         batch_size=4,
         device=device,
         resolution=64,
-        dynamic_batch=True,
         torch_variant="medium",
         score_threshold=0.5,
     )
@@ -267,8 +253,8 @@ def _amd_model(monkeypatch, device: torch.device) -> RfDetrMosaicDetectionModel:
 
 class TestRfDetrOwnStream:
     @requires_gpu
-    def test_amd_stream_sees_the_frames_the_caller_is_still_writing(self, monkeypatch):
-        model = _amd_model(monkeypatch, torch.device("cuda"))
+    def test_the_model_stream_sees_the_frames_the_caller_is_still_writing(self, monkeypatch):
+        model = _brightness_model(monkeypatch, torch.device("cuda"))
         frames = torch.zeros(4, 3, 64, 64, dtype=torch.uint8, device="cuda")
         model(frames, target_hw=(64, 64))
         torch.cuda.synchronize()

@@ -4,9 +4,7 @@
 """Tests for jasna.restorer.rtx_superres_secondary_restorer covering init, restore, and close."""
 from __future__ import annotations
 
-import subprocess
 import sys
-from pathlib import Path
 from types import ModuleType
 from unittest.mock import MagicMock, patch
 
@@ -70,43 +68,6 @@ def _make_restorer(*, scale=4, quality="high", denoise="medium", deblur="none"):
             denoise=denoise,
             deblur=deblur,
         )
-
-
-TENSORRT_LOAD_ORDER_SCRIPT = """
-import ctypes, importlib.abc, importlib.util, os, sys
-import jasna.frame_generation, jasna.ltx.super_res, jasna.restorer.rtx_superres_secondary_restorer, jasna.upscale.rtx
-from jasna.upscale.nvvfx_effects import import_nvvfx
-
-class FakeNvvfx(importlib.abc.MetaPathFinder, importlib.abc.Loader):
-    def find_spec(self, name, path, target=None):
-        return importlib.util.spec_from_loader(name, self) if name == "nvvfx" else None
-
-    def create_module(self, spec):
-        return None
-
-    def exec_module(self, module):
-        process = ctypes.CDLL(None)
-        module.global_tensorrt = process.getInferLibVersion() if hasattr(process, "getInferLibVersion") else None
-
-imported_by_modules = "nvvfx" in sys.modules
-sys.meta_path.insert(0, FakeNvvfx())
-nvvfx = import_nvvfx()
-import tensorrt_libs
-pip_tensorrt = ctypes.CDLL(os.path.join(os.path.dirname(tensorrt_libs.__file__), "libnvinfer.so.10")).getInferLibVersion()
-print(imported_by_modules, nvvfx.global_tensorrt == pip_tensorrt)
-"""
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="RTLD_GLOBAL symbol-scope check is POSIX-specific")
-def test_nvvfx_imports_after_the_pip_tensorrt_runtime_holds_the_global_scope():
-    """nvvfx bundles its own libnvinfer under the same SONAME as the pip tensorrt our BasicVSR++
-    engines are serialized against and loads it with RTLD_GLOBAL; if it loads first, engine
-    deserialization fails with a version mismatch. A fresh process, so no nvvfx is loaded yet."""
-    result = subprocess.run(
-        [sys.executable, "-c", TENSORRT_LOAD_ORDER_SCRIPT],
-        capture_output=True, text=True, check=True, cwd=Path(__file__).parents[1], timeout=60,
-    )
-    assert result.stdout.split("\n")[-2] == "False True"
 
 
 @pytest.mark.usefixtures("fake_nvvfx")

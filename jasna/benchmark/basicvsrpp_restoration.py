@@ -9,7 +9,6 @@ from pathlib import Path
 
 import torch
 
-from jasna.restorer.basicvsrpp_sub_engines import compile_basicvsrpp_engines
 from jasna.restorer.basicvsrpp_mosaic_restorer import BasicvsrppMosaicRestorer
 from jasna.restorer.basicvsrpp_sub_engines import BasicVSRPlusPlusNetSplit
 
@@ -41,7 +40,7 @@ def _profile_split_forward(split: BasicVSRPlusPlusNetSplit, device: torch.device
     n, t, c, h, w = lqs.size()
 
     lqs_flat = lqs.view(-1, c, h, w)
-    feats_, flows_fwd, flows_bwd = _timed("preprocess (TRT)", split._preprocess, lqs_flat)
+    feats_, flows_fwd, flows_bwd = _timed("preprocess", split._preprocess, lqs_flat)
     h_f, w_f = feats_.shape[2:]
     feats_ = feats_.view(n, t, -1, h_f, w_f)
     flows_fwd = flows_fwd.view(n, t - 1, 2, h // 4, w // 4)
@@ -65,9 +64,9 @@ def _profile_split_forward(split: BasicVSRPlusPlusNetSplit, device: torch.device
                 propagated = split.propagate(propagated, flows, module_name, grid, *flow_data[direction])
         return propagated
 
-    feats = _timed("propagate (TRT loop body)", propagate_all)
+    feats = _timed("propagate (loop body)", propagate_all)
 
-    _timed("upsample (TRT)", split.upsample, lqs, feats)
+    _timed("upsample", split.upsample, lqs, feats)
 
     durations: list[float] = []
     for _ in range(RUNS):
@@ -93,35 +92,13 @@ def benchmark_basicvsrpp_restoration(
         return
     path = restoration_model_path.resolve()
 
-    use_tensorrt = compile_basicvsrpp and compile_basicvsrpp_engines(str(path), device, fp16)
     restorer = BasicvsrppMosaicRestorer(
         checkpoint_path=str(path),
         device=device,
         max_clip_size=CLIP_LENGTH,
-        use_tensorrt=use_tensorrt,
         fp16=fp16,
     )
 
-    dtype = torch.float16 if fp16 else torch.float32
-
-    if restorer._split_forward is not None:
-        with torch.inference_mode():
-            _profile_split_forward(restorer._split_forward, device, dtype)
-    else:
-        print("\nNo split forward available (engines missing?), skipping detailed profiling.")
-
-        durations: list[float] = []
-        video = [
-            torch.randint(0, 256, (3, SIZE, SIZE), dtype=torch.uint8, device=device)
-            for _ in range(CLIP_LENGTH)
-        ]
-        with torch.inference_mode():
-            for _ in range(RUNS):
-                start = time.perf_counter()
-                restorer.raw_process(video)
-                torch.cuda.synchronize()
-                durations.append(time.perf_counter() - start)
-
-        med = statistics.median(durations)
-        print(f"\n  {'raw_process median':30s} {med*1000:8.1f} ms  ({RUNS} runs)")
+    with torch.inference_mode():
+        _profile_split_forward(restorer._split_forward, device, restorer.input_dtype)
     print()

@@ -124,7 +124,6 @@ def test_gui_run_gui_patches_frozen_torch():
     "jasna.ltx.transformer", "jasna.ltx.kernels",
     "jasna.models.ltx_vae.transformer", "jasna.models.ltx_vae.na_triton",
     "jasna.models.ltx_vae.video_encoder", "jasna.models.ltx_vae.ops",
-    "jasna.models.unet4x",
 ))
 def test_frozen_ltx_sources_support_inspect_without_a_jasna_directory(monkeypatch, tmp_path, module):
     from jasna import _frozen
@@ -186,12 +185,7 @@ def test_every_runtime_triton_kernel_module_ships_its_source():
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no numeric user IDs")
-@pytest.mark.parametrize("module", (
-    "torch._inductor.codecache",
-    pytest.param("torch_tensorrt.dynamo._defaults", marks=pytest.mark.skipif(
-        importlib.util.find_spec("torch_tensorrt") is None or not torch.cuda.is_available(),
-        reason="importing Torch-TensorRT needs it installed and a CUDA GPU")),
-))
+@pytest.mark.parametrize("module", ("torch._inductor.codecache",))
 def test_torch_imports_for_a_user_id_without_an_account_name(module):
     code = f"""
 import importlib

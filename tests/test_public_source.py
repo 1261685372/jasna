@@ -38,14 +38,16 @@ import sys
 sys.meta_path[:] = [finder for finder in sys.meta_path
                    if not getattr(finder, '__module__', type(finder).__module__).startswith('__editable___jasna_')]
 """
+    # The cap only needs to catch hangs: a cold import of the diffusers chain (via
+    # sd15_inpaint_restorer) can take over a minute on a slow or busy disk.
     return subprocess.run([sys.executable, "-B", "-c", prefix + script], cwd=checkout,
-                          env=environment, capture_output=True, encoding="utf-8", timeout=30)
+                          env=environment, capture_output=True, encoding="utf-8", timeout=120)
 
 
 def test_public_startup_imports_and_license_status(public_checkout, tmp_path):
     result = run_public(public_checkout, tmp_path, """
 from jasna.gui import components, license_dialog, activation_worker
-from jasna import license_status, session_factory, engine_compiler, image_restore
+from jasna import license_status, session_factory, image_restore
 from jasna.license_api import protection_available
 assert not protection_available()
 results = []
@@ -111,13 +113,7 @@ assert not read_install_state(Path('missing'), 'auto', 'auto', False).downloadab
     assert result.returncode == 0, result.stderr
 
 
-def test_public_unet4x_fails_before_opening_data(public_checkout, tmp_path):
-    pytest.importorskip("tensorrt")
-    result = run_public(public_checkout, tmp_path, """
-from jasna.restorer.unet4x_secondary_restorer import compile_unet4x_engine, Unet4xSecondaryRestorer
-operations = (lambda: compile_unet4x_engine('cpu'), lambda: Unet4xSecondaryRestorer(device='cpu'))
-""" + _ASSERT_EVERY_OPERATION_NEEDS_PROTECTION)
-    assert result.returncode == 0, result.stderr
+
 
 
 def test_public_activation_dialog_stays_disabled(public_checkout, tmp_path):

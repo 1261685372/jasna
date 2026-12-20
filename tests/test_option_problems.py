@@ -27,7 +27,7 @@ _MODELS = {  # restoration model, LTX only for big mosaics -> its command line
     ("none", False): ["--restoration-model-name", "none"],
 }
 _COMBINATIONS = list(itertools.product(
-    _MODELS, ("none", "unet-4x", "tvai", "rtx-super-res"), ("none", "low"), (False, True),
+    _MODELS, ("none", "realplksr", "tvai", "rtx-super-res"), ("none", "low"), (False, True),
     ("none", "span"), ("none", "2x"), (False, True), (False, True),
 ))
 

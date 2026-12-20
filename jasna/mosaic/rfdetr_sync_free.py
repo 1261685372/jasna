@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: Kruk2 and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""rfdetr's export forward without host synchronization, for the AMD torch runner.
+"""rfdetr's export forward without host synchronization, for the torch RF-DETR runner.
 
-``LWDETR.forward_export`` is the graph the NVIDIA ONNX/TensorRT engine is built
-from: no padding masks, no ``masked_fill``, no encoder mask head. Run eagerly it
+``LWDETR.forward_export`` is the graph the sync-free export is built from: no padding
+masks, no ``masked_fill``, no encoder mask head. Run eagerly it
 still blocks the host on every call: ``Transformer.forward`` copies the level
 shapes from pageable memory to the GPU, and every decoder ``MSDeformAttn``
 asserts on them and splits its values by their ``.item()``. The replacements here

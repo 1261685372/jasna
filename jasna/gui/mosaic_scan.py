@@ -334,22 +334,24 @@ class MosaicScanWorker(CommandWorker):
     def _build_detector(self):
         import torch
 
-        from jasna.mosaic.detection_registry import default_detection_batch_size, resolve_detection_model
-        from jasna.session_factory import build_compiled_detection_model
+        from jasna.mosaic.detection_registry import (
+            build_detection_model,
+            default_detection_batch_size,
+            resolve_detection_model,
+        )
 
         settings = self.settings
         device = torch.device(GUI_DEVICE)
         detection_model_name, detection_model_path, _ = resolve_detection_model(
             str(settings.detection_model), "", None
         )
-        detector = build_compiled_detection_model(
+        detector = build_detection_model(
             detection_model_name,
             detection_model_path,
             device=device,
             batch_size=default_detection_batch_size(device),
             fp16=bool(settings.fp16_mode),
             score_threshold=SCAN_SCORE_FLOOR,
-            log_callback=lambda message: self.events.put(ScanStatus(message)),
         )
         from jasna.vr180 import resolve_vr_mode, stereo_detector
 

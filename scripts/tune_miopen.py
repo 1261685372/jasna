@@ -114,7 +114,7 @@ def run_basicvsrpp() -> None:
 
     device = torch.device("cuda")
     restorer = BasicvsrppMosaicRestorer(
-        str(default_restoration_model_path("basicvsrpp")), device, PREPROCESS_BATCH, use_tensorrt=False, fp16=True,
+        str(default_restoration_model_path("basicvsrpp")), device, PREPROCESS_BATCH, fp16=True,
     )
     frame = torch.randint(0, 256, (3, INPUT_SIZE, INPUT_SIZE), dtype=torch.uint8, device=device)
     for clip_length in range(1, PREPROCESS_BATCH + 1):
