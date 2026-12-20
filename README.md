@@ -14,7 +14,7 @@ with BasicVSR++ is free. LTX and still images are for supporters.
 ## What you need
 
 - **NVIDIA** GTX 16-series / RTX 20-series or newer, with a recent driver
-  (610+ on Windows, 580+ on Linux). GTX 10-series and older don't work.
+  (525 or newer on Windows and Linux). GTX 10-series and older don't work.
 - **NVIDIA DGX Spark** (GB10) with Ubuntu 24.04. Download `linux-arm64-nvidia`.
   RTX Super Resolution and frame generation are unavailable on Spark.
 - **AMD** Radeon RX 6000 or newer (experimental). RX 7000/9000 are tested;
@@ -25,10 +25,9 @@ with BasicVSR++ is free. LTX and still images are for supporters.
 <details>
 <summary>More details</summary>
 
-- NVIDIA: your GPU needs compute capability 7.5 or higher in NVIDIA's
-  [GPU table](https://developer.nvidia.com/cuda/gpus). Data-center GPUs like
-  A100, H100 and B200 don't work.
-- AMD: see the table below. UNet 4x secondary restoration is supported.
+- NVIDIA: your GPU needs compute capability 7.0 or higher in NVIDIA's
+  [GPU table](https://developer.nvidia.com/cuda/gpus).
+- AMD: see the table below. RealPLKSR secondary restoration is supported.
 - CPU: needs AES instructions (AES-NI). Almost every CPU from the last 10 years
   has them. In a virtual machine, set the CPU type to `host`.
 - Disk format: NTFS on Windows; ext4, Btrfs, XFS or ZFS on Linux. Network disks

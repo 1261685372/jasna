@@ -12,7 +12,7 @@ LTX と静止画の復元は支援者向けです。
 ## 必要なもの
 
 - **NVIDIA** の GTX 16 シリーズ / RTX 20 シリーズ以降と、新しいドライバー
-  （Windows で 610 以上、Linux で 580 以上）。GTX 10 シリーズ以前では動きません。
+  （Windows で 525 以上、Linux で 525 以上）。GTX 10 シリーズ以前では動きません。
 - **NVIDIA DGX Spark**（GB10、Ubuntu 24.04）では `linux-arm64-nvidia` をダウンロードしてください。
   Spark では RTX 超解像とフレーム生成は使えません。
 - **AMD** Radeon RX 6000 以降（実験的）。検証済みは RX 7000/9000 で、
@@ -24,9 +24,8 @@ LTX と静止画の復元は支援者向けです。
 <summary>詳細</summary>
 
 - NVIDIA: NVIDIA の [GPU 一覧](https://developer.nvidia.com/cuda/gpus)で
-  コンピュート能力が 7.5 以上である必要があります。A100、H100、B200 などの
-  データセンター向け GPU では動きません。
-- AMD: 下の表をご覧ください。UNet 4x の二次復元に対応しています。
+  コンピュート能力が 7.0 以上である必要があります。
+- AMD: 下の表をご覧ください。RealPLKSR の二次復元に対応しています。
 - CPU: AES 命令（AES-NI）が必要です。ここ 10 年ほどの CPU ならほぼ対応しています。
   仮想マシンでは CPU の種類を `host` にしてください。
 - ディスク形式: Windows では NTFS、Linux では ext4、Btrfs、XFS、ZFS。ネットワーク

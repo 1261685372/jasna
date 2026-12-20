@@ -125,7 +125,7 @@ restore options such as `--codec`, `--segments` or `--restoration-model-name`.
 
 | Option | Default | Notes |
 | ------ | ------- | ----- |
-| `--secondary-restoration` | `none` | `unet-4x` (NVIDIA or AMD), `tvai`, or `rtx-super-res` (NVIDIA). See [Models](models.md). |
+| `--secondary-restoration` | `none` | `realplksr` (NVIDIA or AMD), `tvai`, or `rtx-super-res` (NVIDIA). See [Models](models.md). |
 | `--rtx-scale` | `4` | RTX Super Res upscale factor (`2` or `4`). BasicVSR++ only: LTX always uses `2`. |
 | `--rtx-quality` | `high` | `low`, `medium`, `high`, `ultra`. |
 | `--rtx-denoise` | `medium` | `none`, `low`, `medium`, `high`, `ultra`. |

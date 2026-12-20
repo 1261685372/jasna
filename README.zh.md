@@ -12,7 +12,7 @@ LTX 和静态图片修复功能供支持者使用。
 ## 要求
 
 - **NVIDIA** GTX 16 系列 / RTX 20 系列或更新，并使用较新的驱动
-  （Windows 610 或更新，Linux 580 或更新）。GTX 10 系列及更旧的显卡无法使用。
+  （Windows 525 或更新，Linux 525 或更新）。GTX 10 系列及更旧的显卡无法使用。
 - **NVIDIA DGX Spark**（GB10，Ubuntu 24.04）请下载 `linux-arm64-nvidia`。
   Spark 不支持 RTX 超分辨率和帧生成。
 - **AMD** Radeon RX 6000 或更新（实验性）。已测试 RX 7000/9000；
@@ -23,8 +23,8 @@ LTX 和静态图片修复功能供支持者使用。
 <summary>更多细节</summary>
 
 - NVIDIA：你的 GPU 在 NVIDIA 的 [GPU 表格](https://developer.nvidia.com/cuda/gpus)
-  中需要计算能力 7.5 或更高。A100、H100、B200 等数据中心 GPU 无法使用。
-- AMD：见下表。支持 UNet 4x 二次修复。
+  中需要计算能力 7.0 或更高。
+- AMD：见下表。支持 RealPLKSR 二次修复。
 - CPU：需要支持 AES 指令（AES-NI）。近十年的 CPU 基本都支持。在虚拟机中，请把 CPU 类型
   设为 `host`。
 - 磁盘格式：Windows 用 NTFS；Linux 用 ext4、Btrfs、XFS 或 ZFS。不支持网络磁盘。请使用

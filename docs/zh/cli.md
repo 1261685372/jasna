@@ -117,7 +117,7 @@ jasna --input video.mp4 --scan-output video.scan.json --scan-interval 0.25
 
 | 选项 | 默认值 | 说明 |
 | ------ | ------- | ----- |
-| `--secondary-restoration` | `none` | `unet-4x`（NVIDIA 或 AMD）、`tvai` 或 `rtx-super-res`（NVIDIA）。见[模型](models.md)。 |
+| `--secondary-restoration` | `none` | `realplksr`（NVIDIA 或 AMD）、`tvai` 或 `rtx-super-res`（NVIDIA）。见[模型](models.md)。 |
 | `--rtx-scale` | `4` | RTX Super Res 放大倍数（`2` 或 `4`）。仅用于 BasicVSR++：LTX 始终使用 `2`。 |
 | `--rtx-quality` | `high` | `low`、`medium`、`high`、`ultra`。 |
 | `--rtx-denoise` | `medium` | `none`、`low`、`medium`、`high`、`ultra`。 |

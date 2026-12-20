@@ -116,12 +116,12 @@ This optional checkpoint is not bundled in the standard v0.11.0 package.
 
 ## Supporter models
 
-`unet-4x.onnx.enc` and the encrypted SD 1.5 Jasna checkpoint are
-project-trained, proprietary supporter models. Copyright 2026 Kruk2. They are
+The encrypted SD 1.5 Jasna checkpoint is a
+project-trained, proprietary supporter model. Copyright 2026 Kruk2. It is
 provided only for use with Jasna by a holder of a valid supporter key.
 Redistribution, extraction, modification, and use outside Jasna are not
 granted.
 
-The base v0.11.0 release may include `unet-4x.onnx.enc`; SD 1.5 is downloaded
-separately when requested. The protection implementation and supporter-model
-terms are separate from Jasna's AGPL-covered public application source.
+SD 1.5 is downloaded separately when requested. The protection implementation
+and supporter-model terms are separate from Jasna's AGPL-covered public
+application source.

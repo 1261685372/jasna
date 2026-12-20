@@ -194,13 +194,12 @@ Jasna 把每个马赛克修复成一张 256x256 的图。在大马赛克、特�
 看起来模糊。二次模型会先把这张图放大（512x512 或 1024x1024），再放回画面，
 所以结果更清晰。
 
-UNet 4x 支持 NVIDIA 和兼容的 AMD 显卡。RTX Super Res 和 Topaz TVAI 需要 NVIDIA。
+RealPLKSR 支持 NVIDIA 和兼容的 AMD 显卡。RTX Super Res 和 Topaz TVAI 需要 NVIDIA。
 
-- **UNet 4x**（支持者专享）：质量接近 TVAI `iris-2`，比 TVAI 快。见
-  [支持本项目](../../README.zh.md#支持本项目)。
+- **RealPLKSR**（免费）：质量高、速度快。专为此用途制作的开放模型。
 - **RTX Super Res**（免费）：非常快，无需安装任何东西。质量尚可。部分视频
   会闪烁，请先用短片段测试。
-- **Topaz TVAI**：和 UNet 4x 相近，但非常慢。需要
+- **Topaz TVAI**：和 RealPLKSR 相近，但非常慢。需要
   [Topaz Video](https://www.topazlabs.com/topaz-video)，它是付费软件，且仅支持
   Windows。请使用 `iris-2` 模型。
 
@@ -208,7 +207,7 @@ UNet 4x 支持 NVIDIA 和兼容的 AMD 显卡。RTX Super Res 和 Topaz TVAI 需
 `jasna --input input.mp4 --output output.mkv --restoration-model-name ltx --secondary-restoration rtx-super-res`
 
 ```bash
-jasna --input input.mp4 --output output.mkv --secondary-restoration unet-4x
+jasna --input input.mp4 --output output.mkv --secondary-restoration realplksr
 ```
 
 使用 TVAI 时，请把环境变量 `TVAI_MODEL_DATA_DIR` 和 `TVAI_MODEL_DIR` 设置为你的
@@ -223,7 +222,6 @@ Topaz Video 模型文件夹，如下图。`--tvai-args` 可修改 Topaz 的其�
 | 二次修复类型 | 样例 1 1080p | 样例 2 1080p |
 | ------------------------ | -----------------:| -----------------:|
 | 无二次修复 | 22秒 / 10.0 GB VRAM | 11秒 / 10.7 GB VRAM |
-| UNet 4x                  | 29秒 / 12.5 GB VRAM | 14秒 / 12.6 GB VRAM |
 | RTX Super Res            | 25秒 / 11.7 GB VRAM | 13秒 / 11.4 GB VRAM |
 | TVAI (2 workers, Iris-2) | 52秒 / 12.1 GB VRAM | 24秒 / 12.4 GB VRAM |
 
@@ -236,7 +234,7 @@ Topaz Video 模型文件夹，如下图。`--tvai-args` 可修改 Topaz 的其�
 jasna --input photo.png --output restored.png
 ```
 
-- 支持者专享。一个许可证码可以同时包含 SD 1.5、UNet 4x 和 LTX。见
+- 支持者专享。一个许可证码可以同时包含 SD 1.5 和 LTX。见
   [支持本项目](../../README.zh.md#支持本项目)。
 - 不包含在下载包中。大小约 **6.9 GB**。Jasna 会先询问，再从
   [huggingface.co/Kruk2/sd-15-jav](https://huggingface.co/Kruk2/sd-15-jav) 下载。

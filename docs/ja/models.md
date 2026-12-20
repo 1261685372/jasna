@@ -221,17 +221,15 @@ Jasna は各モザイクを 256x256 の画像として復元します。大き�
 この画像をフレームに戻す前に大きく（512x512 または 1024x1024）するので、
 結果がよりシャープになります。
 
-UNet 4x は NVIDIA と対応 AMD GPU で使えます。RTX Super Res と Topaz TVAI は
+RealPLKSR は NVIDIA と対応 AMD GPU で使えます。RTX Super Res と Topaz TVAI は
 NVIDIA が必要です。
 
-- **UNet 4x**（支援者向け）: 品質は TVAI `iris-2` に近く、
-  TVAI より高速です。
-  [プロジェクトを支援する](../../README.ja.md#プロジェクトを支援する)を
-  ご覧ください。
+- **RealPLKSR**（無料）: 高品質で高速です。この用途向けに作られたオープン
+  モデルです。
 - **RTX Super Res**（無料）: 非常に高速で、インストールは不要です。
   品質はまずまずです。一部の動画ではフリッカーが出るので、まず短いクリップで
   試してください。
-- **Topaz TVAI**: UNet 4x と同程度ですが、非常に遅いです。
+- **Topaz TVAI**: RealPLKSR と同程度ですが、非常に遅いです。
   [Topaz Video](https://www.topazlabs.com/topaz-video) が必要です（有料、
   Windows のみ）。`iris-2` モデルを使ってください。
 
@@ -239,7 +237,7 @@ LTX では RTX Super Res だけが、大きなモザイクにだけ使えます�
 `jasna --input input.mp4 --output output.mkv --restoration-model-name ltx --secondary-restoration rtx-super-res`
 
 ```bash
-jasna --input input.mp4 --output output.mkv --secondary-restoration unet-4x
+jasna --input input.mp4 --output output.mkv --secondary-restoration realplksr
 ```
 
 TVAI では、環境変数 `TVAI_MODEL_DATA_DIR` と `TVAI_MODEL_DIR` を
@@ -255,7 +253,6 @@ Topaz Video のモデルフォルダーに、下のように設定してくだ�
 | 二次復元の種類           | サンプル 1 1080p  | サンプル 2 1080p  |
 | ------------------------ | -----------------:| -----------------:|
 | 二次復元なし             | 22秒 / 10.0 GB VRAM | 11秒 / 10.7 GB VRAM |
-| UNet 4x                  | 29秒 / 12.5 GB VRAM | 14秒 / 12.6 GB VRAM |
 | RTX Super Res            | 25秒 / 11.7 GB VRAM | 13秒 / 11.4 GB VRAM |
 | TVAI (2 workers, Iris-2) | 52秒 / 12.1 GB VRAM | 24秒 / 12.4 GB VRAM |
 
@@ -269,7 +266,7 @@ Topaz Video のモデルフォルダーに、下のように設定してくだ�
 jasna --input photo.png --output restored.png
 ```
 
-- 支援者向けです。1 つのライセンスコードに SD 1.5、UNet 4x、LTX を含められます。
+- 支援者向けです。1 つのライセンスコードに SD 1.5 と LTX を含められます。
   [プロジェクトを支援する](../../README.ja.md#プロジェクトを支援する)を
   ご覧ください。
 - ダウンロードには含まれていません。約 **6.9 GB** です。Jasna は

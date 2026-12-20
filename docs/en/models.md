@@ -230,15 +230,14 @@ Jasna restores each mosaic as a 256x256 picture. On big mosaics, close-ups and
 (512x512 or 1024x1024) before it goes back into the frame, so the result is
 sharper.
 
-UNet 4x works on NVIDIA and supported AMD GPUs. RTX Super Res and Topaz TVAI
+RealPLKSR works on NVIDIA and supported AMD GPUs. RTX Super Res and Topaz TVAI
 require NVIDIA.
 
-- **UNet 4x** (for supporters): quality close to TVAI `iris-2`, and faster than
-  TVAI. See
-  [Supporting the project](../../README.md#supporting-the-project).
+- **RealPLKSR** (free): high quality and fast. An open model built for
+  this job.
 - **RTX Super Res** (free): very fast, nothing to install. Quality is
   OK. Some videos flicker, so test a short clip first.
-- **Topaz TVAI**: similar to UNet 4x, but very slow. Needs
+- **Topaz TVAI**: similar to RealPLKSR, but very slow. Needs
   [Topaz Video](https://www.topazlabs.com/topaz-video), which is paid and
   Windows only. Use the `iris-2` model.
 
@@ -246,7 +245,7 @@ With LTX, only RTX Super Res works, and only on large mosaics. Example:
 `jasna --input input.mp4 --output output.mkv --restoration-model-name ltx --secondary-restoration rtx-super-res`
 
 ```bash
-jasna --input input.mp4 --output output.mkv --secondary-restoration unet-4x
+jasna --input input.mp4 --output output.mkv --secondary-restoration realplksr
 ```
 
 For TVAI, set the environment variables `TVAI_MODEL_DATA_DIR` and
@@ -262,7 +261,6 @@ Time and VRAM for two 1080p videos:
 | Secondary type           | Sample 1 1080p    | Sample 2 1080p    |
 | ------------------------ | -----------------:| -----------------:|
 | No secondary             | 22s / 10.0 GB VRAM | 11s / 10.7 GB VRAM |
-| UNet 4x                  | 29s / 12.5 GB VRAM | 14s / 12.6 GB VRAM |
 | RTX Super Res            | 25s / 11.7 GB VRAM | 13s / 11.4 GB VRAM |
 | TVAI (2 workers, Iris-2) | 52s / 12.1 GB VRAM | 24s / 12.4 GB VRAM |
 
@@ -276,7 +274,7 @@ model automatically:
 jasna --input photo.png --output restored.png
 ```
 
-- For supporters. One License code can include SD 1.5, UNet 4x and LTX. See
+- For supporters. One License code can include SD 1.5 and LTX. See
   [Supporting the project](../../README.md#supporting-the-project).
 - Not included in the download. It is about **6.9 GB**. Jasna asks before it
   downloads it from

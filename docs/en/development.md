@@ -4,7 +4,7 @@ This page is for developers. To just use Jasna, download a release package: it
 bundles its own Python/Tk runtime, `ffmpeg` and `ffprobe`.
 
 The public checkout runs the GUI, CLI and free **BasicVSR++** without the private
-protection module. Activation and the licensed **unet-4x**, **SD 1.5** and **LTX**
+protection module. Activation and the licensed **SD 1.5** and **LTX**
 models require the official release. LTX trial mode uses random weights and
 does not restore videos. A missing private module disables activation; errors
 inside an installed module still report a failure.
@@ -48,7 +48,7 @@ standalone Python with a `no-xft` Tk renders every GUI font as bitmap `fixed`.
 ```bash
 uv venv --python /usr/bin/python3.13 --no-managed-python --no-python-downloads .venv
 source .venv/bin/activate
-uv pip install -e ".[nvidia,dev]" --extra-index-url https://download.pytorch.org/whl/cu130
+uv pip install -e ".[nvidia,dev]" --extra-index-url https://download.pytorch.org/whl/cu128
 ```
 
 Ubuntu 22.04 has no Python 3.13 package; build one against `tk-dev` and
@@ -126,7 +126,7 @@ Release builds need every pack above (the build checks). For your own GPU, its
 
 AMD runs RF-DETR as the `rfdetr` torch model and decodes/encodes with AMF
 (software decode when AMF can't). UNet 4x secondary restoration uses a PyTorch
-network loaded from the same ONNX model as NVIDIA's TensorRT path. Its fixed
+network loaded from the same ONNX model the NVIDIA build loads. Its fixed
 forward pass compiles when Triton is installed; Windows AMD pins
 `triton-windows==3.8.0.post29`. Compilation preserves intermediate FP16 rounding
 (`emulate_precision_casts=True`) because frame feedback amplifies rounding changes.
@@ -182,7 +182,7 @@ uv pip install -e .[nvidia] --extra-index-url https://pypi.nvidia.com/nvtorch_oo
 
 On Windows ARM64 the `nvidia` extra selects the `+cu134` builds of `torch` and
 `torchvision` from NVIDIA's index and `triton-windows==3.8.0.post29`. It skips
-`tensorrt`, `torch-tensorrt`, `nvidia-vfx` and `python_vali`.
+`nvidia-vfx` and `python_vali`, which have no `win_arm64` wheels at all.
 
 Check that PyTorch recognizes the GPU.
 
@@ -197,7 +197,7 @@ On GB10 this prints
 | --- | --- | --- |
 | PyTorch CUDA | works | native `win_arm64` wheels from [NVIDIA's index](https://pypi.nvidia.com/nvtorch_oot/), `sm_121` |
 | Restoration inference (torch path, e.g. BasicVSR++ checkpoints) | works | model forward passes verified on GB10 hardware |
-| Mosaic detection (RF-DETR / YOLO) | unavailable | Both NVIDIA detectors require TensorRT. Engine builds also failed with the 11.x ARM64 wheels. |
+| Mosaic detection (RF-DETR / YOLO) | untested | Both detectors run as torch models, but neither path has been exercised on Windows ARM64. |
 | Output encoding | works on the CPU | PyAV `win_arm64` wheels ship without NVENC (`hevc_nvenc` missing in `av==18.1.0`), so Jasna falls back to the CPU encoder; `--video-encoder cpu`, FFV1 and ProRes verified on GB10 |
 | LTX | not verified | `comfy-kitchen==0.2.38` does ship a `win_arm64` wheel; the Triton kernels have not been exercised on `sm_121` |
 
@@ -226,7 +226,7 @@ off footer widgets). GPU tests need the matching GPU.
 
 The suite passes on NVIDIA and AMD hosts and in a public checkout without the
 protection submodule. A test of NVIDIA-only behavior that mocks the GPU takes the
-`nvidia_vendor` fixture (`tests/conftest.py`); tests that need TensorRT, NVDEC,
+`nvidia_vendor` fixture (`tests/conftest.py`); tests that need NVDEC,
 NVFP4 or the protection source skip when they are missing.
 
 On an idle AMD GPU, run the driver memory cleanup check explicitly:
