@@ -82,6 +82,15 @@ Invoke-Robocopy (Join-Path $PythonBase "DLLs") (Join-Path $Staging "DLLs")
 # Tcl/Tk scripts (tcl8.6, tk8.6); the *.lib / *Config.sh dev files come along, they are tiny.
 Invoke-Robocopy (Join-Path $PythonBase "tcl") (Join-Path $Staging "tcl")
 
+# Triton (torch.compile) compiles helper C extensions at runtime with its bundled
+# tcc.exe. triton.windows_utils.find_python and the include paths resolve relative
+# to the interpreter root, so the CPython headers (Include\) and the python312
+# import library (libs\) must ship inside the package; they live in the base
+# install, not the venv. Without them the first torch.compile on a clean machine
+# fails with "Failed to find Python libs" and a tcc exit 1.
+Invoke-Robocopy (Join-Path $PythonBase "Include") (Join-Path $Staging "Include")
+Invoke-Robocopy (Join-Path $PythonBase "libs") (Join-Path $Staging "libs")
+
 Write-Host "== Stdlib (base Lib without its global site-packages) =="
 Invoke-Robocopy (Join-Path $PythonBase "Lib") (Join-Path $Staging "Lib") @("/XD", "site-packages")
 
