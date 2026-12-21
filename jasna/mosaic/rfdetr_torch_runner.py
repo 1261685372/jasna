@@ -107,6 +107,14 @@ class RfDetrTorchRunner:
         self._core = core.to(device=self.device, dtype=self._dtype).eval()
         export_without_host_syncs(self._core)
         fused_head = fuse_segmentation_head(self._core, int(resolution))
+        # Inference-only model: freeze the parameters (after the fused head is
+        # added, so its parameters are covered too). Two parameters — reference
+        # points and query features — are passed as forward arguments, and
+        # torch's global ModuleTracker hooks, installed process-wide while any
+        # torch.compile runs its inductor flop counting, would otherwise try to
+        # register autograd hooks on those leaf parameters and crash the
+        # detection forward.
+        self._core.requires_grad_(False)
 
         if isinstance(input_shapes, dict):
             input_shapes = list(input_shapes.values())
