@@ -26,11 +26,32 @@ def model_weights_dir() -> Path:
     return Path("model_weights")
 
 
+def _compile_cache_stamp() -> str:
+    """Build identity of the code that wrote the compile cache. Inductor artifact names key
+    on the graph and the toolchain but not on the jasna build, so an artifact a crashed or
+    interrupted run wrote under an older build would otherwise be reused as-is — and a
+    half-poisoned artifact (wrong buffer layout assertions) then crashes the new run with no
+    way for the user to tell where it came from."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    from jasna import __version__
+
+    try:
+        torch_version = version("torch")
+    except PackageNotFoundError:  # torch not installed: nothing compiles anyway
+        torch_version = "none"
+    return f"jasna-{__version__}-torch-{torch_version}"
+
+
 def configure_torch_compile_cache() -> None:
     """Keep torch.compile's kernels and autotuning picks under ``model_weights`` (unless
     ``TORCHINDUCTOR_CACHE_DIR`` is set), so they survive reboots and later runs reuse the same
-    kernels and autotuning picks."""
-    os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR", str((model_weights_dir() / "torch-compile-cache").resolve()))
+    kernels and autotuning picks. The default directory carries a build stamp (see
+    ``_compile_cache_stamp``) so caches written by a different jasna or torch build are never
+    read again."""
+    if "TORCHINDUCTOR_CACHE_DIR" not in os.environ:
+        cache_dir = model_weights_dir() / "torch-compile-cache" / _compile_cache_stamp()
+        os.environ["TORCHINDUCTOR_CACHE_DIR"] = str(cache_dir.resolve())
     cache = Path(os.environ["TORCHINDUCTOR_CACHE_DIR"])
     nearest = next(path for path in (cache, *cache.parents) if path.exists())
     if not os.access(nearest, os.W_OK):

@@ -54,6 +54,31 @@ def test_restore_clamps_keep_bounds(restorer):
     assert len(restorer.restore(data, keep_start=-3, keep_end=99)) == 2
 
 
+def test_restore_pads_a_short_tail_to_a_full_batch(restorer):
+    # Every call feeds a full batch (the tail zero-padded), so the compiled graph never
+    # depends on the clip length; the padded outputs are dropped.
+    data = frames([0.1, 0.2, 0.3, 0.4, 0.5])
+
+    result = restorer.restore(data, keep_start=0, keep_end=5)
+
+    assert len(result) == 5
+    expected = to_uint8(FrameUpscaler()(data))[0]
+    assert torch.equal(result[0].float(), expected)
+
+
+def test_restore_ignores_the_input_memory_format(restorer):
+    data = frames([0.2, 0.4])
+
+    plain = restorer.restore(data, keep_start=0, keep_end=2)
+    channels_last = restorer.restore(
+        data.to(memory_format=torch.channels_last), keep_start=0, keep_end=2
+    )
+
+    assert len(plain) == len(channels_last) == 2
+    for a, b in zip(plain, channels_last):
+        assert torch.equal(a, b)
+
+
 def test_close_releases_model(restorer):
     r = restorer
     r.close()

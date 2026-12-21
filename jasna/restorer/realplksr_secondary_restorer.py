@@ -56,7 +56,15 @@ class RealplksrSecondaryRestorer:
 
     @torch.inference_mode()
     def _compile_before_pipeline_threads_start(self) -> None:
-        self.model(torch.zeros(1, 3, REALPLKSR_INPUT_SIZE, REALPLKSR_INPUT_SIZE, dtype=self._dtype, device=self.device))
+        # Compile the exact input spec restore() always feeds (a full batch of contiguous
+        # frames) so the first job never compiles mid-run while the other pipeline threads
+        # forward through their own models.
+        self.model(
+            torch.zeros(
+                REALPLKSR_BATCH, 3, REALPLKSR_INPUT_SIZE, REALPLKSR_INPUT_SIZE,
+                dtype=self._dtype, device=self.device,
+            )
+        )
 
     @torch.inference_mode()
     def restore(self, frames_256: torch.Tensor, *, keep_start: int, keep_end: int) -> list[torch.Tensor]:
@@ -66,11 +74,22 @@ class RealplksrSecondaryRestorer:
         if ks >= ke:
             return []
 
-        frames = frames_256[ks:ke].to(device=self.device, dtype=self._dtype)
+        # One fixed input spec for every call: contiguous layout, full batches only (a short
+        # tail is zero-padded and its extra outputs dropped). The compiled graph then depends
+        # on neither the clip length nor the incoming memory format, so no recompile happens
+        # mid-run — a trace running while other threads forward is what corrupted the
+        # compile cache and crashed detection on an earlier build.
+        frames = frames_256[ks:ke].to(
+            device=self.device, dtype=self._dtype, memory_format=torch.contiguous_format
+        )
+        count = frames.shape[0]
+        if count % REALPLKSR_BATCH:
+            pad = REALPLKSR_BATCH - count % REALPLKSR_BATCH
+            frames = torch.cat([frames, frames.new_zeros(pad, *frames.shape[1:])])
         restored: list[torch.Tensor] = []
-        for start in range(0, frames.shape[0], REALPLKSR_BATCH):
-            chunk = frames[start : start + REALPLKSR_BATCH]
-            restored.extend(to_uint8(self.model(chunk)).unbind(0))
+        for start in range(0, count, REALPLKSR_BATCH):
+            take = min(REALPLKSR_BATCH, count - start)
+            restored.extend(to_uint8(self.model(frames[start : start + REALPLKSR_BATCH]))[:take].unbind(0))
         return restored
 
     def close(self) -> None:

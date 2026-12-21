@@ -259,6 +259,23 @@ def test_compile_cache_lives_in_model_weights_unless_set(monkeypatch, tmp_path):
     assert os.environ["TORCHINDUCTOR_CACHE_DIR"] == "/elsewhere"
 
 
+def test_compile_cache_dir_carries_a_build_stamp(monkeypatch, tmp_path):
+    # Artifacts written by a different jasna/torch build must never be read again: a crashed
+    # old-build run can leave a half-poisoned artifact whose layout assertions no current run
+    # satisfies (the V100 stride-assert crash). The default cache dir keys on the build.
+    from jasna import engine_paths
+
+    monkeypatch.setattr(engine_paths, "model_weights_dir", lambda: tmp_path / "model_weights")
+    # setenv first: delenv on an unset variable records nothing, so the value set below would outlive the test
+    monkeypatch.setenv("TORCHINDUCTOR_CACHE_DIR", "/recorded-for-restore")
+    monkeypatch.delenv("TORCHINDUCTOR_CACHE_DIR")
+    engine_paths.configure_torch_compile_cache()
+    cache = Path(os.environ["TORCHINDUCTOR_CACHE_DIR"])
+    assert cache.parent.name == "torch-compile-cache"
+    assert cache.name.startswith("jasna-")
+    assert "-torch-" in cache.name
+
+
 def _without_triton(monkeypatch, hip):
     monkeypatch.setattr(T, "has_triton", lambda: False)
     monkeypatch.setattr(torch.version, "hip", hip)
