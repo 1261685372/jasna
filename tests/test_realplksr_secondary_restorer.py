@@ -29,7 +29,6 @@ def restorer(monkeypatch):
     monkeypatch.setattr("jasna.accelerator.has_triton", lambda: False)
     monkeypatch.setattr("jasna.models.realplksr.load_realplksr", lambda path, *, scale=4: FrameUpscaler())
     r = RealplksrSecondaryRestorer(device=torch.device("cpu"), fp16=False)
-    r._compile_before_pipeline_threads_start()
     yield r
     r.close()
 
@@ -101,3 +100,58 @@ def test_has_triton_compiles_and_caches(monkeypatch):
 
     assert len(calls) == 1
     assert calls[0] == {"fullgraph": True, "dynamic": False}
+
+
+def test_warmup_failure_falls_back_to_eager(monkeypatch):
+    # A compile artifact that dies even on the warmup batch must not take the whole job
+    # down: __init__ keeps going and the eager model restores instead.
+    class Broken(torch.nn.Module):
+        def forward(self, x):
+            raise RuntimeError("compile cache corrupted")
+
+    monkeypatch.setattr("jasna.accelerator.has_triton", lambda: True)
+    monkeypatch.setattr(torch, "compile", lambda model, **kwargs: Broken())
+    monkeypatch.setattr("jasna.models.realplksr.load_realplksr", lambda path, *, scale=4: FrameUpscaler())
+
+    r = RealplksrSecondaryRestorer(device=torch.device("cpu"), fp16=False)
+
+    assert r._compiled is None
+    assert r.model is r._eager
+    result = r.restore(frames([0.2, 0.4, 0.6]), keep_start=0, keep_end=3)
+    expected = to_uint8(FrameUpscaler()(frames([0.2, 0.4, 0.6])))[0]
+    assert torch.equal(result[0].float(), expected)
+
+
+def test_compiled_runtime_failure_falls_back_sticky(monkeypatch):
+    # The V100 failure mode: warmup passes but the first real batch trips the generated
+    # stride assert. The batch is retried on the eager model and stays eager afterwards.
+    class HalfBroken(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def forward(self, x):
+            self.calls += 1
+            if x.abs().sum() > 0:
+                raise AssertionError("assert_size_stride(buf, ...) mismatch")
+            return torch.nn.functional.interpolate(x, scale_factor=4, mode="nearest")
+
+    broken = HalfBroken()
+    monkeypatch.setattr("jasna.accelerator.has_triton", lambda: True)
+    monkeypatch.setattr(torch, "compile", lambda model, **kwargs: broken)
+    monkeypatch.setattr("jasna.models.realplksr.load_realplksr", lambda path, *, scale=4: FrameUpscaler())
+
+    r = RealplksrSecondaryRestorer(device=torch.device("cpu"), fp16=False)
+    assert r._compiled is broken  # the warmup batch is zeros, so it passes
+
+    data = frames([0.2, 0.4, 0.6])
+    first = r.restore(data, keep_start=0, keep_end=3)
+
+    assert r._compiled is None
+    assert r.model is r._eager
+    expected = to_uint8(FrameUpscaler()(data))[0]
+    assert torch.equal(first[0].float(), expected)
+
+    calls_at_fallback = broken.calls
+    r.restore(frames([0.8]), keep_start=0, keep_end=1)
+    assert broken.calls == calls_at_fallback  # the compiled path is never retried

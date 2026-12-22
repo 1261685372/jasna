@@ -36,20 +36,40 @@ class RealplksrSecondaryRestorer:
 
         self.device = torch.device(device)
         self._dtype = torch.float16 if fp16 else torch.float32
-        self.model = None
-
-        self.model = load_realplksr(realplksr_weights_path(), scale=REALPLKSR_SCALE).to(
+        self._compiled = None
+        self._eager = load_realplksr(realplksr_weights_path(), scale=REALPLKSR_SCALE).to(
             device=self.device, dtype=self._dtype
         )
         if has_triton():
-            self.model = torch.compile(self.model, fullgraph=True, dynamic=False)
-            # Compiling patches every ``nn.Module`` call process-wide while it traces, which
-            # breaks the models other pipeline threads run meanwhile (RF-DETR in the
-            # decode thread), so compile before those threads start.
-            self._compile_before_pipeline_threads_start()
+            from torch._inductor import config as inductor_config
+
+            # Inductor's channels-last layout optimization miscompiles the convolution
+            # ``assert_size_stride`` on some GPUs (sm_70 / V100: the generated wrapper
+            # allocates a contiguous buffer while the assert expects channels-last
+            # strides), so every real batch died there. Inductor reads this flag at trace
+            # time and the fx-graph cache key includes it, so a compile outside the
+            # warmup (a lazy recompile on the first restore batch) would flip back to
+            # the broken channels-last plan. RealPLKSR is the only compiled model in the
+            # pipeline, so disable the optimization for the whole process; if the
+            # compiled path still misbehaves, ``_forward`` falls back to eager.
+            inductor_config.layout_optimization = False
+            self._compiled = torch.compile(self._eager, fullgraph=True, dynamic=False)
+            try:
+                # Compiling patches every ``nn.Module`` call process-wide while it traces, which
+                # breaks the models other pipeline threads run meanwhile (RF-DETR in the
+                # decode thread), so compile before those threads start.
+                self._compile_before_pipeline_threads_start()
+            except Exception:
+                logger.warning(
+                    "RealPLKSR torch.compile warmup failed; running eager for the rest of this process",
+                    exc_info=True,
+                )
+                self._compiled = None
+        self.model = self._compiled if self._compiled is not None else self._eager
         logger.info(
-            "RealplksrSecondaryRestorer loaded: PyTorch (%s) (%dx%d -> %dx%d)",
+            "RealplksrSecondaryRestorer loaded: PyTorch (%s, %s) (%dx%d -> %dx%d)",
             self._dtype,
+            "torch.compile" if self._compiled is not None else "eager",
             REALPLKSR_INPUT_SIZE, REALPLKSR_INPUT_SIZE,
             REALPLKSR_OUTPUT_SIZE, REALPLKSR_OUTPUT_SIZE,
         )
@@ -59,12 +79,31 @@ class RealplksrSecondaryRestorer:
         # Compile the exact input spec restore() always feeds (a full batch of contiguous
         # frames) so the first job never compiles mid-run while the other pipeline threads
         # forward through their own models.
-        self.model(
+        self._compiled(
             torch.zeros(
                 REALPLKSR_BATCH, 3, REALPLKSR_INPUT_SIZE, REALPLKSR_INPUT_SIZE,
                 dtype=self._dtype, device=self.device,
             )
         )
+
+    @torch.inference_mode()
+    def _forward(self, batch: torch.Tensor) -> torch.Tensor:
+        if self._compiled is not None:
+            try:
+                return self._compiled(batch)
+            except Exception:
+                # On some GPUs the Inductor artifact fails its own stride asserts on the
+                # first real batch even though the warmup passed. These are clean Python
+                # exceptions (nothing corrupts the CUDA context), so retrying the same
+                # batch on the eager model is safe. Fall back for good: a job that runs
+                # slower still finishes, instead of crashing mid-clip.
+                logger.warning(
+                    "RealPLKSR compiled forward failed; running eager for the rest of this job",
+                    exc_info=True,
+                )
+                self._compiled = None
+                self.model = self._eager
+        return self._eager(batch)
 
     @torch.inference_mode()
     def restore(self, frames_256: torch.Tensor, *, keep_start: int, keep_end: int) -> list[torch.Tensor]:
@@ -89,8 +128,10 @@ class RealplksrSecondaryRestorer:
         restored: list[torch.Tensor] = []
         for start in range(0, count, REALPLKSR_BATCH):
             take = min(REALPLKSR_BATCH, count - start)
-            restored.extend(to_uint8(self.model(frames[start : start + REALPLKSR_BATCH]))[:take].unbind(0))
+            restored.extend(to_uint8(self._forward(frames[start : start + REALPLKSR_BATCH]))[:take].unbind(0))
         return restored
 
     def close(self) -> None:
+        self._compiled = None
+        self._eager = None
         self.model = None
