@@ -216,6 +216,10 @@ class _FakeRfDetrCore:
     def load_state_dict(self, state):
         self.loaded_state = state
 
+    def requires_grad_(self, flag):
+        self.requires_grad = flag
+        return self
+
     def __call__(self, x):
         self.input_dtypes.append(x.dtype)
         batch = x.shape[0]
@@ -289,6 +293,8 @@ def test_rfdetr_torch_runner_maps_outputs(monkeypatch, tmp_path) -> None:
     assert runner._wrapper.kwargs["num_classes"] == 2
     assert runner._core.runs_sync_free_export
     assert runner._core.fused_head_resolution == 576
+    # Inference-only: parameters are frozen after loading (see rfdetr_torch_runner).
+    assert runner._core.requires_grad is False
 
     out = runner.infer({"input": torch.zeros(2, 3, 576, 576)})
     assert set(out) == {"dets", "labels", "masks"}
