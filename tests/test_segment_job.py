@@ -170,3 +170,30 @@ def test_found_scenes_that_cannot_be_cut_out_restore_the_whole_video(keyframes, 
     assert isinstance(found, WholeVideo)
     assert reason in found.reason
     assert f"in.mp4: restoring the whole video: {found.reason}" in caplog.text
+
+
+def test_found_scenes_that_cover_most_of_the_video_warn_the_rest_is_encoded_again(caplog) -> None:
+    import logging
+
+    from jasna.segment_job import plan_segment_job
+
+    caplog.set_level(logging.WARNING, logger="jasna")
+    job = plan_segment_job(
+        session_config(codec="hevc"), Path("in.mp4"), _source("hevc", (0, 60, 120)), (SegmentRange(5.0, 5.5),)
+    )
+
+    assert "in.mp4: the mosaic scenes cover" in caplog.text
+    assert "only 4.0 s of 6.0 s can be copied" in caplog.text
+
+
+def test_found_scenes_that_cover_little_of_the_video_say_nothing_about_copying(caplog) -> None:
+    import logging
+
+    from jasna.segment_job import plan_segment_job
+
+    caplog.set_level(logging.WARNING, logger="jasna")
+    job = plan_segment_job(
+        session_config(codec="hevc"), Path("in.mp4"), _source("hevc", (0, 60, 120, 150)), (SegmentRange(5.0, 5.5),)
+    )
+
+    assert "the mosaic scenes cover" not in caplog.text

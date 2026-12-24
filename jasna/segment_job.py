@@ -98,6 +98,41 @@ def changes_every_frame(config: SessionConfig, metadata: "VideoMetadata") -> boo
     return config.lut_path is not None or config.sharpen_strength > 0 or config.deinterlace_for(metadata) != "off"
 
 
+def copied_fraction(plan: "SplicePlan") -> float:
+    """The share of ``plan``'s video, by time, that is stream-copied rather than re-encoded."""
+    duration = plan.index.seconds_for_pts(plan.index.end_pts)
+    if duration <= 0:
+        return 0.0
+    copied = sum(
+        plan.index.seconds_for_pts(span.end_pts) - plan.index.seconds_for_pts(span.start_pts)
+        for span in plan.spans
+        if span.kind == "copy"
+    )
+    return max(0.0, min(1.0, copied / duration))
+
+
+LOW_COPY_FRACTION = 0.75
+"""Below this share of a segment job's video being stream-copied, the scan plus the extra encoding
+pass cost more than restoring the whole video, so ``log_reencoding_copies`` says so."""
+
+
+def log_reencoding_copies(source: Path, plan: "SplicePlan") -> None:
+    """A segment job that re-encodes most of its video instead of copying it pays for the scan and
+    the full encoding pass; say so up front, because that video is faster restored whole."""
+    copied = copied_fraction(plan)
+    if copied >= LOW_COPY_FRACTION:
+        return
+    duration = plan.index.seconds_for_pts(plan.index.end_pts)
+    logger.warning(
+        "%s: the mosaic scenes cover %.0f%% of the video, so only %.1f s of %.1f s can be copied; "
+        "the rest is encoded again, which can cost more than restoring the whole video without a scan",
+        source.name,
+        (1.0 - copied) * 100,
+        copied * duration,
+        duration,
+    )
+
+
 def _require_ltx_cuts(config: SessionConfig, spliced: SpliceSource) -> None:
     """LTX restores ranges only as cut-out parts, which the CPU encoder cannot make and the GPU
     encoder cannot match past its B-frame cap."""
@@ -133,6 +168,7 @@ def plan_segment_job(
     if "ltx" in job_models(config.restoration_model_name, segments):
         _require_ltx_cuts(config, spliced)
     plan = build_splice_plan(segments, spliced.index, duration=spliced.metadata.duration)
+    log_reencoding_copies(source, plan)
     if changes_every_frame(config, spliced.metadata):
         logger.info(
             "%s: a color LUT, sharpening or deinterlacing applies, so the parts without ranges are encoded again",
