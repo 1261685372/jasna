@@ -473,6 +473,7 @@ class MosaicScanWorker(CommandWorker):
 
         from jasna.media.video_decoder import VideoReader
         from jasna.mosaic.detection_registry import default_detection_batch_size
+        from jasna.mosaic_scan import scan_prefetch_depth
 
         metadata = self.metadata
         device = torch.device(GUI_DEVICE)
@@ -484,6 +485,7 @@ class MosaicScanWorker(CommandWorker):
             metadata,
             decode_backend=self.settings.decode_backend,
             deinterlace=self.settings.deinterlace,
+            prefetch_depth=scan_prefetch_depth(batch_size, metadata.video_width, metadata.video_height),
         )
         with reader:
             scanned = next(scan_batches(detector, reader, seek_ts=command.seconds), None)

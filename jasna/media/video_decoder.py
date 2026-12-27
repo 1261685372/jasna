@@ -381,10 +381,16 @@ class BatchPrefetcher:
     not reused for a later batch while work the consumer queued may still read it (issue #252).
     """
 
-    def __init__(self, batches: Iterator[tuple[torch.Tensor, list[int]]], device: torch.device):
+    def __init__(
+        self,
+        batches: Iterator[tuple[torch.Tensor, list[int]]],
+        device: torch.device,
+        *,
+        queue_depth: int = 1,
+    ):
         self._batches = batches
         self._device = device
-        self._queue: Queue = Queue(maxsize=1)
+        self._queue: Queue = Queue(maxsize=max(1, queue_depth))
         self._stop = threading.Event()
         self._thread = _PrefetchThread(target=self._produce, name="DecodePrefetch", daemon=True)
         self._thread.start()
@@ -1024,6 +1030,7 @@ class VideoReader:
         frame_stride: int = 1,
         decode_backend: DecodeBackendName = "auto",
         deinterlace: DeinterlaceName,
+        prefetch_depth: int = 1,
     ):
         frame_stride = int(frame_stride)
         if frame_stride <= 0:
@@ -1036,6 +1043,7 @@ class VideoReader:
         self.decode_backend = decode_backend
         self.field_order = None if deinterlace == "off" else metadata.interlaced_field_order
         self.vendor = video_vendor_for_device(device)
+        self._prefetch_depth = max(1, int(prefetch_depth))
         self._source: _ValiFrameSource | _PyAvFrameSource | None = None
         self._prefetcher: BatchPrefetcher | None = None
 
@@ -1105,18 +1113,18 @@ class VideoReader:
         # With seek_ts, strided selection re-anchors at the first decoded frame
         # after the seek instead of the start of the file: sample phase is only
         # stable relative to the seek target.
-        if (
-            self.vendor not in (AcceleratorVendor.AMD, AcceleratorVendor.INTEL)
-            or isinstance(threading.current_thread(), _PrefetchThread)
-        ):
+        # A caller that reads through its own BatchPrefetcher is on such a thread
+        # already; yielding directly avoids double-buffering.
+        if isinstance(threading.current_thread(), _PrefetchThread):
             yield from self._source.frames(seek_ts)
             return
-        # The AMF and Quick Sync decoders deliver frames in system memory, so their
-        # decoding is CPU-bound work: run it on a thread of its own instead of
-        # between the consumer's batches. A caller that reads through its own
-        # BatchPrefetcher is on such a thread already.
+        # Decode on its own thread so the decoder runs ahead of the consumer.
+        # ``prefetch_depth`` sets how many decoded batches wait in the queue:
+        # more batches let decode overlap detection without waiting on each other.
         self._close_prefetcher()
-        prefetcher = BatchPrefetcher(self._source.frames(seek_ts), self.device)
+        prefetcher = BatchPrefetcher(
+            self._source.frames(seek_ts), self.device, queue_depth=self._prefetch_depth
+        )
         self._prefetcher = prefetcher
         try:
             yield from prefetcher

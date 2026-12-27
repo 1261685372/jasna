@@ -37,8 +37,8 @@ def test_rfdetr_model_config_unknown_falls_back_to_dynamic_batch() -> None:
 @pytest.mark.parametrize(
     ("name", "requested", "engine_batch_size", "dynamic"),
     [
-        ("rfdetr-v5", 2, 4, False),
-        ("rfdetr-v5", 8, 4, False),
+        ("rfdetr-v5", 2, 2, True),
+        ("rfdetr-v5", 8, 8, True),
         ("rfdetr-v6", 8, 8, True),
         ("rfdetr-v6-large", 1, 1, True),
         ("rfdetr-custom", 3, 3, True),

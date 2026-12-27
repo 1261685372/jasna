@@ -70,7 +70,7 @@ def default_detection_batch_size(device: torch.device | str) -> int:
     return 8 if is_amd_device(device) else 4
 
 RFDETR_MODEL_CONFIGS: dict[str, RfDetrModelConfig] = {
-    "rfdetr-v5": RfDetrModelConfig(768, 0.25, 4, None),
+    "rfdetr-v5": RfDetrModelConfig(768, 0.25, None, None),
     "rfdetr-v6": RfDetrModelConfig(576, 0.35, None, "medium"),
     "rfdetr-v6-large": RfDetrModelConfig(768, 0.40, None, "large"),
     "rfdetr-vr-v1": RfDetrModelConfig(768, 0.40, None, "large"),

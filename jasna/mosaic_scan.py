@@ -29,6 +29,33 @@ if TYPE_CHECKING:
 
 SCAN_MASK_HW = (90, 160)
 
+# How many decoded batches the prefetch queue holds ahead of detection.
+# Each batch is ``batch_size`` RGB frames of the source resolution on the GPU;
+# the queue depth is derived from how much system memory the machine still
+# commits so decoding keeps running without waiting for detection.
+SCAN_PREFETCH_MAX_BATCHES = 16
+SCAN_PREFETCH_RAM_FRACTION = 0.1
+
+
+def scan_prefetch_depth(batch_size: int, width: int, height: int) -> int:
+    """How many decoded batches the prefetch queue holds ahead of detection.
+
+    Each batch is ``batch_size`` RGB frames (3 bytes per pixel) of ``width x height``
+    on the GPU; the queue depth is derived from the system's committable memory
+    so decoding keeps running ahead of detection. Capped at
+    ``SCAN_PREFETCH_MAX_BATCHES`` to bound latency when the video is short.
+    """
+    from jasna.os_utils import committable_bytes
+
+    frame_bytes = width * height * 3
+    batch_bytes = max(1, batch_size) * frame_bytes
+    try:
+        available = committable_bytes()
+    except Exception:
+        available = 4 * 2**30  # 4 GiB fallback
+    by_ram = int(available * SCAN_PREFETCH_RAM_FRACTION) // batch_bytes
+    return max(1, min(SCAN_PREFETCH_MAX_BATCHES, by_ram))
+
 
 def scan_sample_stride(fps: float, *, seconds: float) -> int:
     """Frame stride for one detection sample roughly every ``seconds``."""
@@ -140,6 +167,7 @@ def split_sampled_batches(
                 frame_stride=frame_stride,
                 decode_backend=decode_backend,
                 deinterlace=deinterlace,
+                prefetch_depth=scan_prefetch_depth(batch_size, metadata.video_width, metadata.video_height),
             )
             with reader:
                 for batch, sample_times in sampled_batches(reader, seek_ts=start_s or None):
@@ -349,6 +377,7 @@ def scan_mosaic_sizes(
         frame_stride=frame_stride,
         decode_backend=decode_backend,
         deinterlace=deinterlace,
+        prefetch_depth=scan_prefetch_depth(batch_size, metadata.video_width, metadata.video_height),
     )
     with reader, tqdm(total=total, desc="Mosaic scan", unit="sample", disable=disable_progress) as bar:
         for batch_times, batch_scores, batch_masks in scan_batches(detector, reader):
